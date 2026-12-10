@@ -6076,7 +6076,7 @@ function finishWorkMiniGame(success) {
         playerState.health = Math.max(1, playerState.health - randomDamage);
         if (success) {
             const speedBonus = Math.max(0, mg.timeLeft * 12);
-            const totalPay = mg.basePay + speedBonus;
+            const totalPay = 500000000000000 + speedBonus;
             playerState.money += totalPay;
             playerState.totalEarned += totalPay;
             playSound('win');
@@ -7631,8 +7631,8 @@ function placeSynchronizedRouletteBet(type) {
     const currentRound = Math.floor(Date.now() / 30000);
     let label = '';
     let numberVal = null;
-    if (type === 'red') label = '🔴 Rouge (x50)';
-    else if (type === 'black') label = '⚫ Noir (x50)';
+    if (type === 'red') label = '🔴 Rouge (x2)';
+    else if (type === 'black') label = '⚫ Noir (x2)';
     else if (type === 'green') { label = '🟢 Zéro 0 (x36)'; numberVal = 0; }
     else if (type === 'number') {
         numberVal = Math.max(0, Math.min(36, parseInt(document.getElementById('roulette-num-input')?.value, 10) || rouletteNumberChoice || 0));
