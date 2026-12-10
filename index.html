@@ -262,9 +262,6 @@
         <button onclick="if (isInPrison()) return showToast('⛓️ Impossible en prison !', 'error'); closeActivityModal(); if (playerState.currentBuilding) exitCurrentBuilding(); autoTarget = { x: 0, z: 108 }; showToast('🏖️ Direction : Plage Nudiste', 'info');" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-800 active:scale-95 transition text-[11px] font-bold text-yellow-300 whitespace-nowrap">
             <span>🏖️</span><span>Plage Nudiste</span>
         </button>
-        <button onclick="navigateToBuilding('burgerking')" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-800 active:scale-95 transition text-[11px] font-bold text-amber-300 whitespace-nowrap">
-            <span>🍔</span><span>Burger King</span>
-        </button>
     </nav>
 
     <!-- NOTIFICATIONS TOAST -->
@@ -1482,7 +1479,7 @@ const FIXED_JOBS = [
     {
         level: 0,
         title: '📋 Stagiaire Polyvalent',
-        salaryPerSec: 3.5,
+        salaryPerSec: 10,
         boostLabel: '+5% Moral 😊 & -10% coût énergie des jobs',
         energyDiscount: 0.10,
         luckBonus: 0.01,
@@ -1491,7 +1488,7 @@ const FIXED_JOBS = [
     {
         level: 1,
         title: '👔 Employé Qualifié',
-        salaryPerSec: 9.0,
+        salaryPerSec: 15.0,
         boostLabel: '+10% gains mini-jeux & +0.02x Chance',
         energyDiscount: 0.15,
         luckBonus: 0.02,
@@ -1500,7 +1497,7 @@ const FIXED_JOBS = [
     {
         level: 2,
         title: '💼 Manager d’Équipe',
-        salaryPerSec: 22.0,
+        salaryPerSec: 50.0,
         boostLabel: '+20% gains mini-jeux & +0.03x Chance',
         energyDiscount: 0.25,
         luckBonus: 0.03,
@@ -1509,8 +1506,8 @@ const FIXED_JOBS = [
     {
         level: 3,
         title: '👑 Directeur Général (Max)',
-        salaryPerSec: 55.0,
-        boostLabel: '+35% gains mini-jeux & +0.05x Chance',
+        salaryPerSec: 80.0,
+        boostLabel: '+35% gains mini-jeux & +0.08x Chance',
         energyDiscount: 0.35,
         luckBonus: 0.05,
         promotionCost: null
@@ -1554,7 +1551,7 @@ const FINITE_HUSTLES = [
         tiers: [
             { label: 'Monter 5 rigs de calcul', cost: 900, inc: 14.0 },
             { label: 'Exploiter 15 serveurs cloud', cost: 3100, inc: 42.0 },
-            { label: 'Data-Center IA complet', cost: 9500, inc: 120.0 }
+            { label: 'Data-Center IA complet', cost: 9500, inc: 130.0 }
         ]
     }
 ];
@@ -1571,7 +1568,7 @@ const STOCKS = {
     DBV: {
         symbol: 'DBV',
         name: 'DBV Technologies (Biotech)',
-        price: 1.45, openPrice: 1.45, fundamental: 1.55,
+        price: 1.45, openPrice: 1.45, fundamental: 1.80,
         minBound: 0.45, maxBound: 14.0,
         regime: 'consolidation', regimeTicks: 8, drift: 0.002, volatility: 0.028,
         history: [1.38, 1.41, 1.39, 1.42, 1.44, 1.43, 1.45],
@@ -1877,7 +1874,7 @@ const ROOSTER_UPGRADES = [
         desc: '+14 Puissance d’attaque par niveau',
         powerPerLevel: 14,
         baseCost: 140,
-        maxLevel: 8
+        maxLevel: 10
     },
     {
         key: 'plumage',
@@ -1885,7 +1882,7 @@ const ROOSTER_UPGRADES = [
         desc: '+12 Résistance & Esquive par niveau',
         powerPerLevel: 12,
         baseCost: 120,
-        maxLevel: 8
+        maxLevel: 10
     },
     {
         key: 'feed',
@@ -1893,7 +1890,7 @@ const ROOSTER_UPGRADES = [
         desc: '+10 Vitesse & +5 Énergie Max par niveau',
         powerPerLevel: 10,
         baseCost: 100,
-        maxLevel: 8
+        maxLevel: 10
     }
 ];
 
@@ -4514,7 +4511,7 @@ function checkPlayerDeath() {
 
     playerState.money = savedByInsurance;
     playerState.health = 100;
-    playerState.energy = 80;
+    playerState.energy = 90;
     playerState.activeInjury = null;
     playerState.currentBuilding = null;
     interiorGroup.visible = false;
@@ -4556,9 +4553,9 @@ function triggerCarHitDamage(car) {
     if (now < invulnerableUntil) return;
 
     const damageMap = {
-        foot: 34,
-        scooter: 24,
-        peugeot206: 18,
+        foot: 25,
+        scooter: 22,
+        peugeot206: 5,
         sportscar: 15,
         supercar: 9
     };
@@ -4601,11 +4598,11 @@ function isInPrison() {
 
 // --- ÉVÉNEMENTS DE VIE : BLESSURES & MARIAGE / DIVORCE ---
 const INJURIES_CATALOG = [
-    { name: 'Torsion testiculaire aiguë', icon: '🚑', healCost: 220, hpLoss: 18, desc: 'Douleur fulgurante ! Urgence chirurgicale requise.' },
+    { name: 'Torsion testiculaire aiguë', icon: '🚑', healCost: 220, hpLoss: 18, desc: 'Douleur fulgurante comme Enzo ! Urgence chirurgicale requise.' },
     { name: 'Appendicite aiguë', icon: '🩺', healCost: 260, hpLoss: 20, desc: 'Inflammation sévère de l’appendice, opération nécessaire.' },
     { name: 'Diarrhée foudroyante', icon: '🧻', healCost: 75, hpLoss: 12, desc: 'Intoxication sévère, déshydratation rapide !' },
     { name: 'Entorse de la cheville', icon: '🩼', healCost: 110, hpLoss: 14, desc: 'Faux pas sur le trottoir de l’avenue.' },
-    { name: 'Intoxication alimentaire', icon: '🤢', healCost: 95, hpLoss: 13, desc: 'Un snack douteux te rend malade.' }
+    { name: 'Intoxication alimentaire', icon: '🤢', healCost: 195, hpLoss: 13, desc: 'Un snack douteux te rend malade.' }
 ];
 
 function triggerRandomInjuryEvent() {
@@ -7487,7 +7484,7 @@ const HEIST_GEAR = [
     { id: 'jammer', icon: '📡', name: 'Brouilleur d’alarme bricolé', price: 9500, bonus: 5, desc: 'Retarde l’alerte envoyée à la police.' },
     { id: 'torch', icon: '🔥', name: 'Lance thermique (3000°C)', price: 12000, bonus: 8, desc: 'Fait fondre la porte blindée du coffre.' }
 ];
-const HEIST_MIN_GEAR = 3;
+const HEIST_MIN_GEAR = 1;
 const HEIST_MAX_CHANCE = 60;
 const HEIST_ENERGY_COST = 40;
 const HEIST_COOLDOWN_MS = 2 * 60 * 1000;
