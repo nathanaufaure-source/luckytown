@@ -335,17 +335,16 @@
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, doc, setDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getDatabase, ref, set, update, push, remove, onValue, onDisconnect, query, limitToLast } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
     // ============================================================
-    //  CONFIG FIREBASE (multijoueur en ligne)
-    //  Remplace les "" ci-dessous par ta config Firebase
-    //  (Paramètres du projet > Vos applications > Web > firebaseConfig).
-    //  Laisse vide pour jouer sans Firebase.
+    //  CONFIG FIREBASE (multijoueur en ligne, Realtime Database)
+    //  Laisse vide pour jouer sans multijoueur en ligne.
     // ============================================================
     const LUCKYTOWN_FIREBASE_CONFIG = {
         apiKey: "AIzaSyD5-sI5ZRv78KTYuqlw6igGnuM3nv0l8vU",
         authDomain: "luckytowncoolmool.firebaseapp.com",
+        databaseURL: "https://luckytowncoolmool-default-rtdb.europe-west1.firebasedatabase.app",
         projectId: "luckytowncoolmool",
         storageBucket: "luckytowncoolmool.firebasestorage.app",
         messagingSenderId: "529069252367",
@@ -357,22 +356,23 @@
         db: null,
         auth: null,
         uid: null,
-        appId: typeof __app_id !== 'undefined' ? __app_id : 'luckytown-3d-default',
         unsubRoom: null,
         unsubChat: null,
+        unsubCtl: null,
+        presenceRoom: null,
 
         async init() {
             try {
                 let cfg = null;
                 if (typeof __firebase_config !== 'undefined' && __firebase_config) {
                     cfg = JSON.parse(__firebase_config);
-                } else if (LUCKYTOWN_FIREBASE_CONFIG.apiKey && LUCKYTOWN_FIREBASE_CONFIG.projectId) {
+                } else if (LUCKYTOWN_FIREBASE_CONFIG.apiKey && LUCKYTOWN_FIREBASE_CONFIG.databaseURL) {
                     cfg = LUCKYTOWN_FIREBASE_CONFIG;
                 }
                 if (!cfg) return;
                 const app = initializeApp(cfg);
                 this.auth = getAuth(app);
-                this.db = getFirestore(app);
+                this.db = getDatabase(app);
 
                 if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
                     await signInWithCustomToken(this.auth, __initial_auth_token);
@@ -402,55 +402,71 @@
             if (!this.ready || !this.db) return;
             if (this.unsubRoom) this.unsubRoom();
             if (this.unsubChat) this.unsubChat();
+            if (this.unsubCtl) this.unsubCtl();
 
-            const playersCol = collection(this.db, 'artifacts', this.appId, 'public', 'data', `room_${roomCode}_players`);
-            this.unsubRoom = onSnapshot(playersCol, (snap) => {
+            this.unsubCtl = onValue(ref(this.db, `rooms/${roomCode}/control/reset`), (snap) => {
+                const v = snap.val();
+                if (v && window.onRemoteReset) window.onRemoteReset(v.ts);
+            }, (err) => this.reportError('lecture', err));
+
+            this.unsubRoom = onValue(ref(this.db, `rooms/${roomCode}/players`), (snap) => {
                 const list = [];
-                snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+                snap.forEach(c => { list.push({ id: c.key, ...c.val() }); });
                 onPlayersUpdate(list);
             }, (err) => this.reportError('lecture', err));
 
-            const chatCol = collection(this.db, 'artifacts', this.appId, 'public', 'data', `room_${roomCode}_chat`);
-            this.unsubChat = onSnapshot(chatCol, (snap) => {
+            this.unsubChat = onValue(query(ref(this.db, `rooms/${roomCode}/chat`), limitToLast(20)), (snap) => {
                 const msgs = [];
-                snap.forEach(d => msgs.push({ id: d.id, ...d.data() }));
+                snap.forEach(c => { msgs.push({ id: c.key, ...c.val() }); });
                 msgs.sort((a, b) => (a.ts || 0) - (b.ts || 0));
                 onChatUpdate(msgs.slice(-20));
             }, (err) => this.reportError('lecture', err));
+        },
+
+        // Un joueur disparaît du salon automatiquement quand il ferme le jeu
+        armPresence(roomCode) {
+            if (this.presenceRoom === roomCode) return;
+            this.presenceRoom = roomCode;
+            onDisconnect(ref(this.db, `rooms/${roomCode}/players/${this.uid}`)).remove();
         },
 
         lastPub: 0,
         async publishThrottled(roomCode, payload) {
             if (!this.ready || !this.db || !this.uid) return;
             const now = Date.now();
-            if (now - this.lastPub < 2500) return;
+            if (now - this.lastPub < 1500) return;
             this.lastPub = now;
             try {
                 const clean = JSON.parse(JSON.stringify(payload));
-                const ref = doc(this.db, 'artifacts', this.appId, 'public', 'data', `room_${roomCode}_players`, this.uid);
-                await setDoc(ref, { ...clean, uid: this.uid, updatedAt: now });
+                this.armPresence(roomCode);
+                await set(ref(this.db, `rooms/${roomCode}/players/${this.uid}`), { ...clean, uid: this.uid, updatedAt: now });
             } catch (e) { this.reportError('écriture', e); }
         },
 
         async publishState(roomCode, payload) {
             if (!this.ready || !this.db || !this.uid) return;
             try {
-                const ref = doc(this.db, 'artifacts', this.appId, 'public', 'data', `room_${roomCode}_players`, this.uid);
-                await setDoc(ref, { ...payload, uid: this.uid, updatedAt: Date.now() }, { merge: true });
+                await update(ref(this.db, `rooms/${roomCode}/players/${this.uid}`), { ...payload, uid: this.uid, updatedAt: Date.now() });
             } catch (e) {}
+        },
+
+        async sendReset(roomCode, ts) {
+            if (!this.ready || !this.db) return;
+            try {
+                await set(ref(this.db, `rooms/${roomCode}/control/reset`), { ts, by: this.uid });
+            } catch (e) { this.reportError('écriture', e); }
         },
 
         async sendChat(roomCode, name, text) {
             if (!this.ready || !this.db || !this.uid) return;
             try {
-                const msgId = `${Date.now()}_${this.uid.slice(0, 5)}`;
-                const ref = doc(this.db, 'artifacts', this.appId, 'public', 'data', `room_${roomCode}_chat`, msgId);
-                await setDoc(ref, { uid: this.uid, name, text, ts: Date.now() });
+                await push(ref(this.db, `rooms/${roomCode}/chat`), { uid: this.uid, name, text, ts: Date.now() });
             } catch (e) {}
         }
     };
 
     window.FirebaseBridge.init();
+
 </script>
 
 <script>
@@ -464,6 +480,7 @@ window.RoomLink = {
     seenChatTs: {},
     lastOutgoingChat: null,
     lastOutgoingRoosterMatch: null,
+    lastOutgoingRaceMatch: null,
 
     setStatus(text, ok = false) {
         this.statusText = text;
@@ -504,6 +521,8 @@ window.RoomLink = {
                     chatHistory.push({ name: msg.name, text: msg.text });
                     chatHistory = chatHistory.slice(-20);
                     renderChatBox();
+                } else if (msg.type === 'reset') {
+                    if (window.onRemoteReset) window.onRemoteReset(msg.ts);
                 } else if (msg.type === 'transfer' && msg.targetId === this.clientId) {
                     const amount = Math.max(0, Math.floor(Number(msg.amount) || 0));
                     if (amount > 0) {
@@ -513,6 +532,8 @@ window.RoomLink = {
                         updateHUD();
                         saveGame(true);
                     }
+                } else if (msg.type === 'race_result' && msg.result) {
+                    handleIncomingRaceResult(msg.result);
                 } else if (msg.type === 'rooster_fight_result' && msg.result) {
                     handleIncomingRoosterFightResult(msg.result);
                 }
@@ -539,13 +560,15 @@ window.RoomLink = {
             name: playerState.name,
             outfitColor: playerState.outfitColor,
             money: playerState.money,
-            vaultBalance: playerState.vaultBalance || 0,
+            vaultBalance: playerState.vaultBalance || 0, bankTotal: getBankTotal(playerState), savings: playerState.savings || {},
             popularity: playerState.popularity || 10,
             x: playerState.pos.x,
             z: playerState.pos.z,
             yaw: playerState.yaw,
             building: playerState.currentBuilding === 'home' ? ('home@' + this.clientId) : (playerState.currentBuilding || null),
             roosterChallenge: activeRoosterChallenge && activeRoosterChallenge.hostId === this.clientId ? activeRoosterChallenge : null,
+            raceChallenge: activeRaceChallenge && activeRaceChallenge.hostId === this.clientId ? activeRaceChallenge : null,
+            lastRaceResult: this.lastOutgoingRaceMatch || null,
             roosterStats: {
                 name: myRooster.name,
                 power: getRoosterTotalPower(myRooster),
@@ -617,6 +640,7 @@ window.RoomLink = {
                                 this.seenChatTs[data.lastRoosterResult.matchId] = true;
                                 handleIncomingRoosterFightResult(data.lastRoosterResult);
                             }
+                            if (data.lastRaceResult && data.lastRaceResult.matchId) handleIncomingRaceResult(data.lastRaceResult);
                         }
                     });
                 }
@@ -668,6 +692,13 @@ window.RoomLink = {
         this.syncNow();
     },
 
+    publishRaceResult(resultObj) {
+        this.lastOutgoingRaceMatch = resultObj;
+        if (this.channel) {
+            try { this.channel.postMessage({ type: 'race_result', senderId: this.clientId, result: resultObj }); } catch (e) {}
+        }
+        this.syncNow();
+    },
     publishRoosterFightResult(resultObj) {
         this.lastOutgoingRoosterMatch = resultObj;
         if (this.channel) {
@@ -729,6 +760,7 @@ const defaultPlayerState = {
     ownedItems: ['foot', 'cap'],
     p206MusicOn: false,
     houseLevel: 0,
+    villaBonus: 0,
     wheelLastSpin: 0,
     hustles: {
         flyers: 0,
@@ -753,6 +785,12 @@ const defaultPlayerState = {
         SCPI: { shares: 0, avgPrice: 0 }
     },
     vaultBalance: 0,
+    savings: { livret_jeune: 0, livret_a: 0, epargne: 0, famille: 0 },
+    familyHappiness: 60,
+    raceGarage: {},
+    raceCarSel: '',
+    levels: { villa: 0, interim: 0 },
+    building: { owned: false, rent: 500, upgrade: 0 },
     charityGiven: 0,
     charityLuckBonus: 0,
     skin: 'default',
@@ -1019,6 +1057,7 @@ function showToast(msg, variant = 'info') {
 
 // --- SAUVEGARDE & CHARGEMENT PERSISTANT ---
 function saveGame(silent = true) {
+    if (window.__resetting) return;
     try {
         const serialized = JSON.stringify(playerState);
         localStorage.setItem(SAVE_KEY_PRIMARY, serialized);
@@ -1039,6 +1078,9 @@ function loadGame() {
                 hustles: { ...defaultPlayerState.hustles, ...(parsed.hustles || {}) },
                 portfolio: { ...defaultPlayerState.portfolio, ...(parsed.portfolio || {}) },
                 blackMarketStock: { ...(parsed.blackMarketStock || {}) },
+                savings: { ...defaultPlayerState.savings, ...(parsed.savings || {}) },
+                levels: { ...defaultPlayerState.levels, ...(parsed.levels || {}) },
+                building: { ...defaultPlayerState.building, ...(parsed.building || {}) },
                 heistGear: { ...(parsed.heistGear || {}) },
                 rooster: {
                     ...JSON.parse(JSON.stringify(defaultPlayerState.rooster)),
@@ -1048,6 +1090,11 @@ function loadGame() {
             };
         }
     } catch (e) {}
+    // TEST : 100 000 000 000 € donnés une seule fois (à retirer ensuite)
+    if (playerState && !playerState.testGrant100B) {
+        playerState.money = (playerState.money || 0) + 100000000000;
+        playerState.testGrant100B = true;
+    }
     const nowInit = Date.now();
     playerState.lastMarriageEventAt = nowInit - 55000;
     playerState.lastInjuryAt = nowInit - 65000;
@@ -1075,6 +1122,9 @@ function importSaveCode(code) {
             ...decoded,
             pos: { ...defaultPlayerState.pos, ...(decoded.pos || {}) },
             hustles: { ...defaultPlayerState.hustles, ...(decoded.hustles || {}) },
+            savings: { ...defaultPlayerState.savings, ...(decoded.savings || {}) },
+            levels: { ...defaultPlayerState.levels, ...(decoded.levels || {}) },
+            building: { ...defaultPlayerState.building, ...(decoded.building || {}) },
             portfolio: { ...defaultPlayerState.portfolio, ...(decoded.portfolio || {}) },
             heistGear: { ...(decoded.heistGear || {}) }
         };
@@ -1432,7 +1482,7 @@ const BUILDINGS = [
     {
         id: 'robbank',
         name: 'Banque Nationale de Lucky Town',
-        tag: 'Braquage • Butin 50 000 € à 500 000 € • Réussite max 60%',
+        tag: 'Braquage • Butin 40 à 60 % des banques de tous les joueurs • Réussite max 70%',
         icon: '🏛️',
         color: '#fbbf24',
         hex: 0xa16207,
@@ -1443,6 +1493,22 @@ const BUILDINGS = [
         interiorWall: 0x44403c,
         stations: [
             { id: 'bank_heist', label: 'Coffre-Fort Principal (Braquage)', icon: '💰', x: 0, z: -3, tab: 'bank_heist' }
+        ]
+    }    ,
+    {
+        id: 'immeuble',
+        name: 'Immeuble Locatif — Les Tours',
+        tag: 'Achat 1 000 000 € • Loyers par jour • 20 améliorations',
+        icon: '🏢',
+        color: '#94a3b8',
+        hex: 0x6b7280,
+        x: 40, z: 50,
+        w: 12, d: 12, h: 12,
+        doorSide: 'west',
+        interiorFloor: 0x1f2937,
+        interiorWall: 0x374151,
+        stations: [
+            { id: 'immeuble', label: 'Gestion de l’Immeuble', icon: '🏢', x: 0, z: -3, tab: 'immeuble' }
         ]
     }
 ];
@@ -1544,46 +1610,8 @@ const FIXED_JOBS = [
 
 // --- BUSINESS PASSIFS À PALIERS FINIS ---
 const FINITE_HUSTLES = [
-    {
-        key: 'delivery',
-        name: '🚲 Concession Mobilité',
-        tiers: [
-            { label: 'Vendre 5 vélos urbains', cost: 150, inc: 3.0 },
-            { label: 'Vendre 10 motos sportives', cost: 550, inc: 9.5 },
-            { label: 'Vendre 15 citadines neuves', cost: 1900, inc: 26.0 },
-            { label: 'Vendre 20 supercars de luxe', cost: 6000, inc: 75.0 }
-        ]
-    },
-    {
-        key: 'flyers',
-        name: '🍔 Réseau Restauration',
-        tiers: [
-            { label: 'Livrer 10 paniers repas', cost: 100, inc: 2.0 },
-            { label: 'Gérer 2 food-trucks', cost: 420, inc: 7.0 },
-            { label: 'Ouvrir 3 franchises Tacos', cost: 1500, inc: 21.0 },
-            { label: 'Chaîne nationale (10 restos)', cost: 4800, inc: 60.0 }
-        ]
-    },
-    {
-        key: 'dropship',
-        name: '🏢 Parc Immobilier',
-        tiers: [
-            { label: 'Louer 2 studios étudiants', cost: 600, inc: 10.0 },
-            { label: 'Acquérir 5 appartements T3', cost: 2200, inc: 30.0 },
-            { label: 'Posséder 2 immeubles entiers', cost: 7200, inc: 88.0 }
-        ]
-    },
-    {
-        key: 'mining',
-        name: '🖥️ Infrastructure Tech',
-        tiers: [
-            { label: 'Monter 5 rigs de calcul', cost: 900, inc: 14.0 },
-            { label: 'Exploiter 15 serveurs cloud', cost: 3100, inc: 42.0 },
-            { label: 'Data-Center IA complet', cost: 9500, inc: 130.0 }
-        ]
-    }
+    { key: 'delivery' }, { key: 'flyers' }, { key: 'dropship' }, { key: 'mining' }
 ];
-
 function getBuildingDoorWorldPos(b) {
     if (b.doorSide === 'south') return { x: b.x, z: b.z + b.d / 2 + 2.2 };
     if (b.doorSide === 'north') return { x: b.x, z: b.z - b.d / 2 - 2.2 };
@@ -1939,6 +1967,11 @@ function getMyRoosterData() {
     return playerState.rooster;
 }
 
+// Probabilité de victoire amortie : 2x la puissance = ~57 %, plafond 70 %, plancher 20 %
+function dampenWin(raw) {
+    return Math.max(0.2, Math.min(0.7, 0.5 + (raw - 0.5) * 0.4));
+}
+
 function getRoosterTotalPower(r) {
     if (!r) return 25;
     const up = r.upgrades || {};
@@ -1951,11 +1984,11 @@ function getRoosterTotalPower(r) {
 
 function getRoosterTrainingCost(r) {
     const lvl = (r && r.trainingLevel) || 0;
-    return Math.round(35 * Math.pow(1.06, lvl));
+    return Math.round(35 + lvl * 10);
 }
 
 function getRoosterUpgradeCost(def, curLvl) {
-    return Math.round(def.baseCost * Math.pow(1.08, curLvl));
+    return Math.round(def.baseCost * (1 + curLvl * 0.25));
 }
 
 function renameMyRooster() {
@@ -2072,7 +2105,7 @@ function joinRoosterPvPChallenge(hostId) {
     const hostPow = Math.max(1, Number(ch.roosterPower) || 25);
 
     const rawHostProb = hostPow / (hostPow + myPow);
-    const hostWinProb = Math.max(0.08, Math.min(0.92, rawHostProb));
+    const hostWinProb = dampenWin(rawHostProb);
     const hostWins = Math.random() < hostWinProb;
 
     const winnerId = hostWins ? ch.hostId : myId;
@@ -2163,7 +2196,7 @@ function fightArenaBotRooster(botName, botPower) {
     }
     const myPow = getRoosterTotalPower(myRooster);
     const rawMyProb = myPow / (myPow + botPower);
-    const myWinProb = Math.max(0.08, Math.min(0.92, rawMyProb));
+    const myWinProb = dampenWin(rawMyProb);
     const iWon = Math.random() < myWinProb;
 
     const myId = window.RoomLink?.clientId || 'local_p1';
@@ -2281,7 +2314,7 @@ let currentModalTab = null;
 let remotePlayers = {};
 let remoteMeshes = {};
 let chatHistory = [
-    { name: 'Système', text: 'Bienvenue à Lucky Town ! Attention au Voleur (toutes les 3 min) et protège ton argent à la Banque 🏦.' }
+    { name: 'Système', text: 'Bienvenue à Lucky Town ! Attention au Voleur qui rôde en ville et protège ton argent à la Banque 🏦.' }
 ];
 
 function initThreeWorld() {
@@ -2303,14 +2336,17 @@ function initThreeWorld() {
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    ambientLight = new THREE.AmbientLight(0xdbeafe, 0.85);
+    ambientLight = new THREE.AmbientLight(0xdbeafe, 0.7);
     scene.add(ambientLight);
+    scene.add(new THREE.HemisphereLight(0xbfdbfe, 0x1e293b, 0.45));
 
     sunLight = new THREE.DirectionalLight(0xfff7ed, 1.3);
     sunLight.position.set(38, 75, 32);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.bias = -0.0004;
+    sunLight.shadow.normalBias = 0.03;
     sunLight.shadow.camera.near = 5;
     sunLight.shadow.camera.far = 200;
     const d = 82;
@@ -2356,6 +2392,7 @@ function makeCanvasTexture(width, height, drawFn, repeatX = 1, repeatY = 1) {
     const ctx = c.getContext('2d');
     drawFn(ctx, width, height);
     const tex = new THREE.CanvasTexture(c);
+    if (renderer && renderer.capabilities) tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     if (repeatX > 1 || repeatY > 1) {
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
@@ -2399,8 +2436,8 @@ function buildGrandAvenueCity() {
     }, 18, 76);
 
     const sidewalkMat = new THREE.MeshStandardMaterial({ map: paverTex, roughness: 0.68 });
-    const avenueSidewalks = new THREE.Mesh(new THREE.BoxGeometry(35, 0.22, 186), sidewalkMat);
-    avenueSidewalks.position.set(0, 0.11, 17);
+    const avenueSidewalks = new THREE.Mesh(new THREE.BoxGeometry(35, 0.22, 174), sidewalkMat);
+    avenueSidewalks.position.set(0, 0.11, 11);
     avenueSidewalks.receiveShadow = true;
     exteriorGroup.add(avenueSidewalks);
 
@@ -2420,10 +2457,84 @@ function buildGrandAvenueCity() {
     labAlleyPath.receiveShadow = true;
     exteriorGroup.add(labAlleyPath);
 
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x0b0f19, roughness: 0.82 });
-    const grandRoad = new THREE.Mesh(new THREE.PlaneGeometry(16, 182), roadMat);
+    const asphaltTex = makeCanvasTexture(128, 128, (ctx, w, h) => {
+        ctx.fillStyle = '#1b2230'; ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 260; i++) {
+            const g = 20 + Math.floor(Math.random() * 40);
+            ctx.fillStyle = `rgba(${g},${g + 6},${g + 16},0.55)`;
+            ctx.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2);
+        }
+    }, 6, 40);
+    const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, color: 0xffffff, roughness: 0.82 });
+    // La route s'arrête à z = 98 (le sable de la plage commence là) pour éviter le scintillement
+    // Parking Lucky Racing et route de run (zone ouverte, à l'ouest de la ville)
+    const runAsphaltMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.85 });
+    const runLineMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6, emissive: 0x222222 });
+    const parkLot = new THREE.Mesh(new THREE.PlaneGeometry(10, 16), runAsphaltMat);
+    parkLot.rotation.x = -Math.PI / 2;
+    parkLot.position.set(-47, 0.25, 108);
+    exteriorGroup.add(parkLot);
+    // Bandes de places de parking
+    for (let i = -2; i <= 2; i++) {
+        const slot = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 5), runLineMat);
+        slot.rotation.x = -Math.PI / 2;
+        slot.position.set(-47 + i * 2, 0.27, 112);
+        exteriorGroup.add(slot);
+    }
+    // Route de run : part du parking, droite vers le sud
+    const runRoad = new THREE.Mesh(new THREE.PlaneGeometry(7, 176), runAsphaltMat);
+    runRoad.rotation.x = -Math.PI / 2;
+    runRoad.position.set(-48.5, 0.26, 12);
+    exteriorGroup.add(runRoad);
+    for (let z = -70; z <= 94; z += 6) {
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 3), runLineMat);
+        dash.rotation.x = -Math.PI / 2;
+        dash.position.set(-48.5, 0.28, z);
+        exteriorGroup.add(dash);
+    }
+    // Ligne de départ (au parking) et d'arrivée (au bout)
+    [100, -75].forEach(z => {
+        const line = new THREE.Mesh(new THREE.PlaneGeometry(7, 0.6), runLineMat);
+        line.rotation.x = -Math.PI / 2;
+        line.position.set(-48.5, 0.28, z);
+        exteriorGroup.add(line);
+    });
+    // Feu tricolore au départ
+    const lightPole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 4.2, 8), new THREE.MeshStandardMaterial({ color: 0x1f2937 }));
+    lightPole.position.set(-42.5, 2.1, 98);
+    const lightBox = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.3, 0.5), new THREE.MeshStandardMaterial({ color: 0x111827 }));
+    lightBox.position.set(-42.5, 4.0, 98);
+    exteriorGroup.add(lightPole, lightBox);
+    [[0xef4444, 4.5], [0xfacc15, 4.0], [0x22c55e, 3.5]].forEach(([c, y]) => {
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.7 }));
+        bulb.position.set(-42.5, y, 98.3);
+        exteriorGroup.add(bulb);
+    });
+    // Voitures de course (vraie forme : carrosserie, habitacle, 4 roues)
+    const makeRaceCarMesh = (color) => {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 3.0), new THREE.MeshStandardMaterial({ color, metalness: 0.5, roughness: 0.35 }));
+        body.position.y = 0.45;
+        const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.42, 1.4), new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.2, metalness: 0.6 }));
+        cabin.position.set(0, 0.84, -0.15);
+        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 });
+        g.add(body, cabin);
+        [[-0.8, 1.0], [0.8, 1.0], [-0.8, -1.0], [0.8, -1.0]].forEach(([x, z]) => {
+            const w = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.26, 12), wheelMat);
+            w.rotation.z = Math.PI / 2;
+            w.position.set(x, 0.3, z);
+            g.add(w);
+        });
+        return g;
+    };
+    [[-50.5, 112, 0x7f1d1d], [-47.5, 112, 0x1e3a8a], [-44.5, 112, 0x14532d], [-47.5, 104, 0xeab308]].forEach(([x, z, c]) => {
+        const car = makeRaceCarMesh(c);
+        car.position.set(x, 0.0, z);
+        exteriorGroup.add(car);
+    });
+    const grandRoad = new THREE.Mesh(new THREE.PlaneGeometry(16, 172), roadMat);
     grandRoad.rotation.x = -Math.PI / 2;
-    grandRoad.position.set(0, 0.24, 17);
+    grandRoad.position.set(0, 0.24, 12);
     grandRoad.receiveShadow = true;
     exteriorGroup.add(grandRoad);
 
@@ -3129,9 +3240,25 @@ function buildThiefNPC() {
     thiefNPC.rightArm = rArm;
 }
 
+// Horloge commune à tous les joueurs : 1 jour = 8 minutes réelles, calculée depuis l'heure du système
+const GAME_DAY_MS = 8 * 60 * 1000;
+const GAME_EPOCH_MS = Date.UTC(2026, 0, 5); // lundi 5 janvier 2026, 0h UTC
+function getGameClock() {
+    const t = Date.now() - GAME_EPOCH_MS;
+    const dayIdx = Math.floor(t / GAME_DAY_MS);
+    const frac = (t - dayIdx * GAME_DAY_MS) / GAME_DAY_MS;
+    return { dayIdx, dayOfWeek: ((dayIdx % 7) + 7) % 7, timeOfDay: frac * 24 };
+}
+// Horaires : Banque & Intérim 3h–21h, Bourse 8h–19h, Rassemblement & Run 20h–6h (nuit)
+function isBankOpen() { const h = playerState.timeOfDay; return h >= 3 && h < 21; }
+function isRaceNight() { const h = playerState.timeOfDay; return h >= 20 || h < 6; }
+function isBourseOpen() { const h = playerState.timeOfDay; return h >= 8 && h < 19; }
+const SESSION_START_AT = Date.now();
+
 function spawnThiefNow() {
     if (!thiefNPC.mesh || thiefNPC.active || isInPrison()) return;
     thiefNPC.active = true;
+    thiefNPC.spawnedAt = Date.now();
     thiefNPC.chasing = false;
     thiefNPC.robberyPromptOpen = false;
     thiefNPC.x = Math.random() < 0.5 ? -11.5 : 11.5;
@@ -3386,21 +3513,48 @@ function buildRealisticBuilding(b) {
     const group = new THREE.Group();
     group.position.set(b.x, 0, b.z);
 
-    const facadeTex = makeCanvasTexture(256, 256, (ctx, w, h) => {
-        ctx.fillStyle = b.color;
-        ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = 'rgba(9, 13, 22, 0.45)';
-        ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-        ctx.lineWidth = 3;
-        for (let y = 32; y < h; y += 32) {
-            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    // Façade : grille de fenêtres (certaines allumées la nuit), pilastres, bandeaux
+    const seed = [...b.id].reduce((a, c) => a + c.charCodeAt(0), 0);
+    const rnd = k => { const x = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+    const fc = document.createElement('canvas'); fc.width = 256; fc.height = 256;
+    const ec = document.createElement('canvas'); ec.width = 256; ec.height = 256;
+    const fx = fc.getContext('2d'), ex = ec.getContext('2d');
+    fx.fillStyle = '#d6d3d1'; fx.fillRect(0, 0, 256, 256);
+    ex.fillStyle = '#000000'; ex.fillRect(0, 0, 256, 256);
+    // Bandeau bas (rez-de-chaussée) et pilastres
+    fx.fillStyle = 'rgba(15,23,42,0.35)'; fx.fillRect(0, 216, 256, 40);
+    fx.fillStyle = 'rgba(255,255,255,0.18)'; fx.fillRect(0, 0, 256, 6);
+    [0, 128].forEach(px => { fx.fillStyle = 'rgba(0,0,0,0.12)'; fx.fillRect(px, 0, 8, 256); });
+    // Fenêtres : 2 colonnes x 3 étages par tuile
+    let k = 0;
+    for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 2; col++) {
+            const x = 24 + col * 128, y = 22 + row * 64;
+            const lit = rnd(k++) < 0.32;
+            fx.fillStyle = '#1e293b'; fx.fillRect(x, y, 76, 44);
+            fx.fillStyle = 'rgba(148,163,184,0.35)'; fx.fillRect(x + 4, y + 4, 30, 16);
+            fx.fillStyle = '#e2e8f0'; fx.fillRect(x + 37, y, 2, 44);
+            if (lit) {
+                ex.fillStyle = rnd(k + 40) < 0.5 ? '#ffd27a' : '#ffe4a8';
+                ex.fillRect(x, y, 76, 44);
+                fx.fillStyle = 'rgba(255,210,122,0.25)'; fx.fillRect(x, y, 76, 44);
+            }
         }
+    }
+    const facadeMap = new THREE.CanvasTexture(fc);
+    const facadeEmissive = new THREE.CanvasTexture(ec);
+    [facadeMap, facadeEmissive].forEach(t => {
+        t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(Math.max(1, Math.round(b.w / 3.2)), Math.max(1, Math.round(b.h / 3.2)));
+        if (renderer && renderer.capabilities) t.anisotropy = renderer.capabilities.getMaxAnisotropy();
     });
 
     const mainMesh = new THREE.Mesh(
         new THREE.BoxGeometry(b.w, b.h, b.d),
-        new THREE.MeshStandardMaterial({ map: facadeTex, color: b.hex, roughness: 0.42, metalness: 0.22 })
+        new THREE.MeshStandardMaterial({
+            map: facadeMap, emissiveMap: facadeEmissive, emissive: 0xffffff, emissiveIntensity: 0.6,
+            color: b.hex, roughness: 0.5, metalness: 0.12
+        })
     );
     mainMesh.position.y = b.h / 2;
     mainMesh.castShadow = true;
@@ -3413,6 +3567,16 @@ function buildRealisticBuilding(b) {
     );
     roofTrim.position.y = b.h + 0.25;
     group.add(roofTrim);
+
+    // Détails de toit : climatiseurs et réservoirs (formes différentes selon le bâtiment)
+    const acMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.7, metalness: 0.3 });
+    const acCount = 2 + Math.floor(rnd(3) * 2);
+    for (let n = 0; n < acCount; n++) {
+        const ac = new THREE.Mesh(new THREE.BoxGeometry(1.4 + rnd(n) * 0.8, 0.9, 1.2), acMat);
+        ac.position.set((rnd(n + 10) - 0.5) * (b.w - 3), b.h + 0.8, (rnd(n + 20) - 0.5) * (b.d - 3));
+        ac.castShadow = true;
+        group.add(ac);
+    }
 
     if (b.id === 'casino') {
         const dome = new THREE.Mesh(
@@ -4035,12 +4199,14 @@ function openLuciaModal() {
                 </button>
             </div>
         </div>
+        ${renderLuciaJobCard()}
     `;
     document.getElementById('activity-modal')?.classList.remove('hidden');
 }
 
 function interactWithLucia(action) {
     const wifeName = playerState.spouseName || 'Lucia';
+    playerState.familyHappiness = Math.min(100, getFamilyHappiness() + 8);
     if (action === 'cuddle') {
         playerState.divorceRisk = Math.max(2, (playerState.divorceRisk ?? 35) - 8);
         playerState.happiness = Math.min(100, playerState.happiness + 15);
@@ -4109,6 +4275,9 @@ function interactWithLucia(action) {
 function enterBuilding(b, silent = false) {
     if (isInPrison()) {
         return showToast('⛓️ Tu es en prison ! Attends la fin de ta peine.', 'error');
+    }
+    if ((b.id === 'bank' || b.id === 'job') && !isBankOpen()) {
+        return showToast(`🔒 ${b.name.split('—')[0].trim()} est fermé (ouvert de 3h à 21h).`, 'error');
     }
     playerState.currentBuilding = b.id;
     exteriorGroup.visible = false;
@@ -4445,8 +4614,10 @@ function trySpawnRarePaulMagnier() {
     const dir = Math.random() < 0.5 ? 1 : -1;
     ev.dir = dir;
     ev.x = dir === 1 ? -4.0 : 4.0;
-    ev.crashZ = Math.max(-55, Math.min(90, playerState.pos.z + dir * 10));
-    ev.z = ev.crashZ - dir * 40;
+    // Le cycliste traverse l'avenue : fin de trajet près du joueur, départ 100 m avant
+    ev.crashZ = Math.max(-55, Math.min(90, playerState.pos.z + dir * 40));
+    ev.z = ev.crashZ - dir * 100;
+    ev.distAcc = 0;
     ev.active = true; ev.phase = 'riding'; ev.phaseStart = now; ev.expiresAt = now + 120000;
     playerState.lastPaulMagnierAt = now;
     if (!ev.mesh) { ev.mesh = buildPaulMagnierMesh(); exteriorGroup.add(ev.mesh); }
@@ -4465,7 +4636,8 @@ function updatePaulMagnier(dt, tSec) {
     if (now > ev.expiresAt) { ev.active = false; ev.phase = 'idle'; ev.mesh.visible = false; return; }
     const bike = ev.mesh.userData.bike, rider = ev.mesh.userData.rider;
     if (ev.phase === 'riding') {
-        ev.z += ev.dir * 9 * dt;
+        const step = 9 * dt;
+        ev.z += ev.dir * step;
         bike.rotation.z = Math.sin(tSec * 10) * 0.06;
         if ((ev.dir === 1 && ev.z >= ev.crashZ) || (ev.dir === -1 && ev.z <= ev.crashZ)) {
             ev.phase = 'falling'; ev.phaseStart = now; ev.expiresAt = now + 60000;
@@ -4579,6 +4751,25 @@ function checkPlayerDeath() {
     `, 'border-rose-500');
 }
 
+let bikeDistAcc = 0;
+// Chute du joueur sur le vélo de course
+function bikeFall() {
+    const now = performance.now();
+    if (now < invulnerableUntil) return;
+    const dmg = 10;
+    playerState.health = Math.max(0, playerState.health - dmg);
+    playerState.happiness = Math.max(5, playerState.happiness - 5);
+    cameraShakeTime = 0.45;
+    invulnerableUntil = now + 1200;
+    playSound('crash_hit');
+    updateHUD();
+    if (playerState.health <= 0) {
+        checkPlayerDeath();
+    } else {
+        showToast(`🚴💥 Tu es tombé de ton vélo ! -${dmg}% Vie (Reste ${playerState.health}%)`, 'error');
+    }
+}
+
 function triggerCarHitDamage(car) {
     const now = performance.now();
     if (now < invulnerableUntil) return;
@@ -4588,12 +4779,14 @@ function triggerCarHitDamage(car) {
         scooter: 22,
         peugeot206: 5,
         sportscar: 15,
-        supercar: 9
+        supercar: 9,
+        racing_bike: 8
     };
-    const baseDmg = damageMap[playerState.vehicle] || 34;
+    const baseDmg = damageMap[playerState.vehicle] || 12;
     const autoPlan = VEHICLE_INSURANCE_PLANS[playerState.vehicleInsuranceTier || 0] || VEHICLE_INSURANCE_PLANS[0];
     const reduction = playerState.vehicle !== 'foot' ? autoPlan.reduction : 0;
-    const dmg = Math.max(1, Math.round(baseDmg * (1 - reduction)));
+    // Plafond : un seul choc ne peut jamais retirer plus de 15 % de vie
+    const dmg = Math.max(1, Math.min(15, Math.round(baseDmg * (1 - reduction))));
     invulnerableUntil = now + 1800;
     cameraShakeTime = 0.55;
 
@@ -4797,7 +4990,7 @@ function triggerMarriageOrDivorceEvent() {
             return;
         }
 
-        if (roll < 0.85) {
+        if (roll >= 0.70 && roll < 0.85 && Math.random() < 0.25) {
             const funeralCost = Math.min(Math.floor(playerState.money * 0.25), 1800);
             playerState.money = Math.max(0, playerState.money - funeralCost);
             playerState.happiness = Math.max(5, playerState.happiness - 22);
@@ -4819,6 +5012,8 @@ function triggerMarriageOrDivorceEvent() {
             `, 'border-rose-500');
             return;
         }
+
+        if (roll >= 0.70 && roll < 0.85) { saveGame(true); return; }
 
         const risk = Math.max(2, Math.min(95, playerState.divorceRisk ?? 35)) / 100;
         if (Math.random() > risk) {
@@ -5137,6 +5332,16 @@ function updateContextInteraction() {
         }
     }
 
+    for (const ps of PARKING_SPOT.stations) {
+        if (Math.hypot(playerState.pos.x - ps.x, playerState.pos.z - ps.z) < 2.6) {
+            currentInteractTarget = { type: 'parking', tab: ps.tab };
+            iconEl.textContent = isRaceNight() ? ps.icon : '🔒';
+            textEl.textContent = isRaceNight() ? `${ps.label} (${PARKING_SPOT.name})` : `${PARKING_SPOT.name} — fermé (ouvert de 20h à 6h)`;
+            promptEl.classList.remove('hidden');
+            return;
+        }
+    }
+
     for (const b of BUILDINGS) {
         const door = getBuildingDoorWorldPos(b);
         if (Math.hypot(playerState.pos.x - door.x, playerState.pos.z - door.z) < 3.4) {
@@ -5156,6 +5361,10 @@ function triggerCurrentInteraction() {
     if (currentInteractTarget.type === 'enter') enterBuilding(currentInteractTarget.building);
     else if (currentInteractTarget.type === 'exit') exitCurrentBuilding();
     else if (currentInteractTarget.type === 'station') openActivityModal(currentInteractTarget.building, currentInteractTarget.tab);
+    else if (currentInteractTarget.type === 'parking') {
+        if (!isRaceNight()) return showToast('🌙 Le rassemblement et le run n’ont lieu que la nuit (20h – 6h).', 'error');
+        openActivityModal(PARKING_SPOT, currentInteractTarget.tab);
+    }
     else if (currentInteractTarget.type === 'wheel') spinFortuneWheel();
     else if (currentInteractTarget.type === 'beggar') openBeggarModal();
     else if (currentInteractTarget.type === 'coolmool') openCoolMoolModal();
@@ -5394,6 +5603,24 @@ function drawRadar() {
         }
     });
 
+    // Route de run et parking (visibles sur la mini-carte)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, cx - 2, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(cx + (-52 - px) * scale, cy + (-76 - pz) * scale, 7 * scale, 176 * scale);
+    ctx.restore();
+    const pkx = cx + (-47 - px) * scale, pkz = cy + (108 - pz) * scale;
+    if (Math.hypot(pkx - cx, pkz - cy) < cx - 8) {
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(pkx - 5, pkz - 5, 10, 10);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(pkx - 3, pkz - 3, 6, 6);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(pkx - 2, pkz - 2, 4, 4);
+    }
+
     if (thiefNPC.active) {
         const tx = cx + (thiefNPC.x - px) * scale;
         const tz = cy + (thiefNPC.z - pz) * scale;
@@ -5588,7 +5815,7 @@ function broadcastMyPosition() {
         name: playerState.name,
         outfitColor: playerState.outfitColor,
         money: playerState.money,
-        vaultBalance: playerState.vaultBalance || 0,
+        vaultBalance: playerState.vaultBalance || 0, bankTotal: getBankTotal(playerState), savings: playerState.savings || {},
         popularity: playerState.popularity || 10,
         x: playerState.pos.x,
         z: playerState.pos.z,
@@ -5651,12 +5878,54 @@ function renderChatBox() {
     box.scrollTop = box.scrollHeight;
 }
 
+// --- COMMANDE CACHÉE : /reset CODE dans le tchat = nouvelle partie pour TOUS les joueurs connectés ---
+const ADMIN_RESET_CODE = 'relance2026';   // <- change ce code si tu veux
+
+function applyGameReset(ts) {
+    window.__resetting = true;
+    try {
+        localStorage.setItem('luckytown_reset_seen', String(ts));
+        const fresh = JSON.parse(JSON.stringify(defaultPlayerState));
+        fresh.name = playerState.name;
+        fresh.outfitColor = playerState.outfitColor;
+        fresh.roomCode = playerState.roomCode;
+        const ser = JSON.stringify(fresh);
+        localStorage.setItem(SAVE_KEY_PRIMARY, ser);
+        localStorage.setItem(SAVE_KEY_BACKUP, ser);
+    } catch (e) {}
+    showToast('🔄 Nouvelle partie ! Banque, améliorations et inventaire remis à zéro...', 'info');
+    setTimeout(() => location.reload(), 1500);
+}
+
+window.onRemoteReset = function (ts) {
+    if (!ts || window.__resetting) return;
+    const seen = Number(localStorage.getItem('luckytown_reset_seen') || 0);
+    if (ts <= seen) return;
+    applyGameReset(ts);
+};
+
+function handleChatCommand(text) {
+    const parts = text.trim().split(/\s+/);
+    if (parts[0].toLowerCase() === '/reset' && parts[1] === ADMIN_RESET_CODE) {
+        const ts = Date.now();
+        if (window.RoomLink && window.RoomLink.channel) {
+            try { window.RoomLink.channel.postMessage({ type: 'reset', senderId: window.RoomLink.clientId, ts }); } catch (e) {}
+        }
+        const room = playerState.roomCode || 'VILLE1';
+        const send = (window.FirebaseBridge && window.FirebaseBridge.ready) ? window.FirebaseBridge.sendReset(room, ts) : Promise.resolve();
+        Promise.resolve(send).finally(() => applyGameReset(ts));
+        return;
+    }
+    showToast('❓ Commande inconnue', 'error');
+}
+
 function sendQuickChat() {
     const input = document.getElementById('quick-chat-input');
     if (!input) return;
     const text = input.value.trim();
     if (!text) return;
     input.value = '';
+    if (text.startsWith('/')) return handleChatCommand(text);
 
     chatHistory.push({ name: playerState.name, text });
     chatHistory = chatHistory.slice(-20);
@@ -5701,14 +5970,14 @@ function renderSocialModal() {
             {
                 id: 'me',
                 name: `${playerState.name} (Toi)`,
-                vault: Math.floor(playerState.vaultBalance || 0),
+                vault: getBankTotal(playerState),
                 pop: Math.round(playerState.popularity ?? 10),
                 isMe: true
             },
             ...remoteList.map(p => ({
                 id: p.id,
                 name: p.name || 'Joueur',
-                vault: Math.floor(p.vaultBalance || 0),
+                vault: p.bankTotal ?? Math.floor(p.vaultBalance || 0),
                 pop: Math.round(p.popularity ?? 10),
                 isMe: false
             }))
@@ -5934,7 +6203,7 @@ let slotReels = ['🍒', '💎', '7️⃣'];
 let slotCustomBet = 50;
 let bjState = { active: false, deck: [], player: [], dealer: [], bet: 50, msg: 'Saisis ta mise et clique sur Distribuer.' };
 let bjCustomBet = 50;
-let crashState = { active: false, mult: 1.0, target: 1.5, bet: 50, timer: null };
+let crashState = { active: false, mult: 0.25, target: 1.5, bet: 50, timer: null };
 let crashCustomBet = 50;
 let vaultCustomAmount = 100;
 let stockCustomQty = 10;
@@ -6564,7 +6833,7 @@ function renderActivityBody() {
                         </div>
                     ` : openChallenges.map(ch => {
                         const oppPow = Math.max(1, Number(ch.roosterPower) || 25);
-                        const myWinPct = Math.round(Math.max(0.08, Math.min(0.92, myPow / (myPow + oppPow))) * 100);
+                        const myWinPct = Math.round(dampenWin(myPow / (myPow + oppPow)) * 100);
                         return `
                             <div class="bg-slate-900 border border-red-400/60 rounded-xl p-3 flex flex-wrap justify-between items-center gap-2">
                                 <div>
@@ -6587,7 +6856,7 @@ function renderActivityBody() {
                             { name: '🔥 Diable Rouge', power: 65 },
                             { name: '👑 Empereur d’Or', power: 135 }
                         ].map(bot => {
-                            const winPct = Math.round(Math.max(0.08, Math.min(0.92, myPow / (myPow + bot.power))) * 100);
+                            const winPct = Math.round(dampenWin(myPow / (myPow + bot.power)) * 100);
                             return `
                                 <button onclick="fightArenaBotRooster('${bot.name}', ${bot.power})" class="bg-slate-900 hover:bg-red-950/50 border border-slate-700 hover:border-red-400 p-2.5 rounded-xl text-left transition">
                                     <div class="font-bold text-xs text-white">${bot.name}</div>
@@ -6842,29 +7111,42 @@ function renderActivityBody() {
             </div>
         `;
     } else if (currentModalTab === 'vault') {
-        body.innerHTML = `
-            <div class="bg-cyan-950/40 border border-cyan-500/40 rounded-2xl p-5 space-y-4">
-                <div class="text-xs text-cyan-100 leading-relaxed">
-                    <strong>🏦 Coffre-Fort Bancaire Sécurisé :</strong> L'argent déposé ici est <strong>100% protégé</strong> contre le Voleur, la mort et les amendes, et rapporte <strong>+0.2%/s d'intérêts</strong> !
+        const rows = BANK_ACCOUNTS.map(a => {
+            const bal = getAccBal(a.key);
+            const full = a.cap !== null && bal >= a.cap;
+            return `
+            <div class="bg-slate-950/80 p-3 rounded-xl border border-cyan-500/30 space-y-2">
+                <div class="flex justify-between items-start gap-2 flex-wrap">
+                    <div>
+                        <div class="font-bold text-sm text-white">${a.name}</div>
+                        <div class="text-[10px] text-slate-400">${a.desc}</div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-base font-extrabold text-cyan-300">${Math.floor(bal).toLocaleString('fr-FR')} €</div>
+                        <div class="text-[10px] text-emerald-300">${a.rate ? `+${(a.rate * 100).toFixed(3)} % / 5 s` : 'Sans intérêt'}</div>
+                    </div>
                 </div>
-                <div class="grid grid-cols-2 gap-3 text-center">
-                    <div class="bg-slate-950/80 p-3 rounded-xl border border-slate-800">
-                        <div class="text-[10px] text-slate-400 font-bold uppercase">Cash sur toi</div>
-                        <div class="text-lg font-extrabold text-amber-400">${Math.floor(playerState.money).toLocaleString('fr-FR')} €</div>
-                    </div>
-                    <div class="bg-slate-950/80 p-3 rounded-xl border border-cyan-500/40">
-                        <div class="text-[10px] text-cyan-300 font-bold uppercase">Solde Coffre</div>
-                        <div class="text-lg font-extrabold text-cyan-300">${Math.floor(playerState.vaultBalance).toLocaleString('fr-FR')} €</div>
-                    </div>
+                <div class="flex gap-2 justify-center">
+                    ${a.depositable === false ? '' : `<button onclick="bankMove('${a.key}', 1)" ${full ? 'disabled' : ''} class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold px-3 py-1.5 rounded-lg text-xs">📥 Déposer</button>`}
+                    <button onclick="bankMove('${a.key}', -1)" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-lg text-xs">📤 Retirer</button>
+                </div>
+            </div>`;
+        }).join('');
+        body.innerHTML = `
+            <div class="bg-cyan-950/40 border border-cyan-500/40 rounded-2xl p-4 space-y-3">
+                <div class="text-xs text-cyan-100 leading-relaxed">
+                    <strong>🏦 Banque :</strong> ton argent est protégé du voleur, de la mort et des amendes. Les livrets versent un petit intérêt en cash toutes les 5 secondes, jusqu'à leur plafond (l'intérêt ne s'ajoute pas au solde). Le classement compte tous tes comptes.
+                </div>
+                <div class="text-center text-xs text-slate-300">
+                    Cash sur toi : <strong class="text-amber-400">${Math.floor(playerState.money).toLocaleString('fr-FR')} €</strong>
+                    • Total banque : <strong class="text-cyan-300">${getBankTotal(playerState).toLocaleString('fr-FR')} €</strong>
                 </div>
                 <div class="flex flex-wrap items-center justify-center gap-2">
                     <input id="vault-amt-input" type="number" min="1" value="${vaultCustomAmount}"
                         oninput="setVaultCustomAmount(this.value)"
                         class="w-32 bg-slate-950 border border-cyan-400/60 rounded-xl px-3 py-2 text-xs font-extrabold text-cyan-200 text-center">
-                    <button onclick="vaultActionFromInput(1)" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 rounded-xl text-xs">📥 Déposer</button>
-                    <button onclick="vaultActionFromInput(-1)" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs">📤 Retirer</button>
-                    <button onclick="vaultAction(Math.floor(playerState.money))" class="bg-cyan-600 hover:bg-cyan-500 text-white font-bold px-3 py-2 rounded-xl text-xs">Tout déposer</button>
                 </div>
+                ${rows}
             </div>
         `;
     } else if (currentModalTab === 'market_shop') {
@@ -7148,35 +7430,14 @@ function renderActivityBody() {
                 `}
             </div>
         `;
+        body.insertAdjacentHTML('beforeend', renderStreamCard('interim'));
     } else if (currentModalTab === 'hustles') {
         body.innerHTML = `
             <div class="space-y-3">
                 <div class="bg-emerald-950/40 border border-emerald-500/30 rounded-xl p-2.5 text-[11px] text-emerald-100">
-                    <strong>🚀 BUSINESS PAR PALIERS :</strong> Débloque tes propres entreprises pour générer des revenus passifs chaque seconde !
+                    <strong>🚀 BUSINESS :</strong> 50 niveaux chacun. Plus tu montes, plus ça coûte cher, mais plus ça rapporte chaque seconde.
                 </div>
-                <div class="space-y-2">
-                    ${FINITE_HUSTLES.map(h => {
-                        const lvl = playerState.hustles[h.key] || 0;
-                        const maxLvl = h.tiers.length;
-                        const isMaxed = lvl >= maxLvl;
-                        const nextTier = !isMaxed ? h.tiers[lvl] : null;
-                        const curTier = lvl > 0 ? h.tiers[lvl - 1] : null;
-                        return `
-                            <div class="bg-slate-950/80 border border-slate-800 p-3 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                <div>
-                                    <div class="font-bold text-xs text-white">${h.name} <span class="text-amber-300">(Palier ${lvl}/${maxLvl})</span></div>
-                                    <div class="text-[11px] text-slate-300">${curTier ? `Actuel : ${curTier.label} (+${curTier.inc} €/s)` : 'Non démarré'}</div>
-                                    ${nextTier ? `<div class="text-[11px] text-emerald-400 font-bold">Prochain palier : ${nextTier.label} (+${nextTier.inc} €/s)</div>` : ''}
-                                </div>
-                                ${!isMaxed ? `
-                                    <button onclick="buyFiniteHustle('${h.key}')" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3.5 py-2 rounded-xl text-xs whitespace-nowrap">
-                                        Débloquer (${nextTier.cost} €)
-                                    </button>
-                                ` : `<span class="bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 px-3 py-1.5 rounded-xl text-xs font-bold">✓ Palier Max</span>`}
-                            </div>
-                        `;
-                    }).join('')}
-                </div>
+                ${FINITE_HUSTLES.map(h => renderStreamCard(h.key)).join('')}
             </div>
         `;
     } else if (currentModalTab === 'lab_cook') {
@@ -7279,24 +7540,115 @@ function renderActivityBody() {
                 </div>
             </div>
         `;
+    } else if (currentModalTab === 'race_shop') {
+        const garage = playerState.raceGarage || {};
+        body.innerHTML = `
+            <div class="space-y-3">
+                <div class="bg-red-950/40 border border-red-500/30 rounded-xl p-2.5 text-[11px] text-red-100">
+                    <strong>🏁 CONCESSION COURSE :</strong> chaque équipement (moteur, turbo, pneus, aéro) a ses propres 15 niveaux. Plus ils sont hauts, plus ta voiture est rapide au défi.
+                </div>
+                ${RACE_CARS.map(c => {
+                    const st = garage[c.id];
+                    const lvl = raceCarLevels(st);
+                    const sel = playerState.raceCarSel === c.id;
+                    if (!st) return `
+                        <div class="bg-slate-950/80 border border-slate-600 rounded-2xl p-3.5 flex justify-between items-center gap-2">
+                            <div><div class="font-bold text-sm text-white">${c.name}</div><div class="text-[11px] text-slate-400">Temps de base : ${c.baseTime.toFixed(1)} s</div></div>
+                            <button onclick="buyRaceCar('${c.id}')" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-2 rounded-xl text-xs">${c.price.toLocaleString('fr-FR')} €</button>
+                        </div>`;
+                    const maxed = lvl >= RACE_MAX_LEVEL * RACE_SKILLS.length;
+                    return `
+                        <div class="bg-slate-950/80 border ${sel ? 'border-emerald-400' : 'border-red-500/40'} rounded-2xl p-3.5 space-y-2">
+                            <div class="flex justify-between items-center gap-2 flex-wrap">
+                                <div class="font-bold text-sm text-white">${c.name} ${sel ? '<span class="text-emerald-300 text-[10px]">• Sélectionnée</span>' : ''}</div>
+                                <div class="text-xs font-extrabold text-amber-300">Niv. ${lvl}/${RACE_MAX_LEVEL * RACE_SKILLS.length} • ${raceCarTime(c.id).toFixed(2)} s</div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                ${RACE_SKILLS.map(k => `
+                                    <button onclick="upgradeRaceCar('${c.id}', '${k.key}')" ${(st.skills[k.key] || 0) >= RACE_MAX_LEVEL ? 'disabled' : ''} class="bg-slate-900 border border-slate-700 hover:border-red-400 disabled:opacity-40 rounded-xl p-2 text-left">
+                                        <div class="text-[11px] font-bold text-white">${k.label} <span class="text-amber-300">${st.skills[k.key] || 0}/${RACE_MAX_LEVEL}</span></div>
+                                        <div class="text-[10px] text-slate-400">${(st.skills[k.key] || 0) >= RACE_MAX_LEVEL ? 'Max ✓' : `Améliorer (${(raceUpgCost(c, st.skills[k.key] || 0)).toLocaleString('fr-FR')} €)`}</div>
+                                    </button>`).join('')}
+                            </div>
+                            ${sel ? '' : `<button onclick="selectRaceCar('${c.id}')" class="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-2 rounded-xl text-xs">Choisir pour les défis</button>`}
+                        </div>`;
+                }).join('')}
+            </div>
+        `;
+    } else if (currentModalTab === 'race_lobby') {
+        const sel = getRaceState(playerState.raceCarSel);
+        const openCh = getOpenRaceChallenges();
+        body.innerHTML = `
+            <div class="space-y-3">
+                <div class="bg-red-950/40 border border-red-500/30 rounded-xl p-3 space-y-2">
+                    <div class="text-xs font-extrabold uppercase text-red-300">🚦 Salon des courses (${escapeHtml(playerState.roomCode)})</div>
+                    <p class="text-[11px] text-slate-300">Entraîne-toi seul, ou défie un joueur du salon avec une mise. Au vert, appuie sur GO au bon moment, pas avant.</p>
+                    <div class="text-[11px] ${sel ? 'text-emerald-300' : 'text-rose-300'}">${sel ? `Voiture : ${getRaceCar(playerState.raceCarSel).name} (${raceCarTime(playerState.raceCarSel).toFixed(2)} s)` : '❌ Aucune voiture sélectionnée : passe d’abord à la Concession.'}</div>
+                    <button onclick="trainRace()" ${sel ? '' : 'disabled'} class="w-full bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white font-bold py-2 rounded-xl text-xs">🏁 Entraînement solo (sans mise)</button>
+                </div>
+                <div class="bg-slate-950/80 border border-red-500/40 rounded-2xl p-3 space-y-2">
+                    <div class="text-xs font-extrabold text-red-300">🆚 Ton défi</div>
+                    ${activeRaceChallenge ? `
+                        <div class="text-[11px] text-slate-300">⏳ Ton défi de ${activeRaceChallenge.bet.toLocaleString('fr-FR')} € est publié. En attente d’un joueur du salon...</div>
+                        <button onclick="cancelRaceChallenge()" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 rounded-xl text-xs">✕ Annuler mon défi</button>
+                    ` : `
+                        <input id="race-bet-input" type="number" min="1000" value="10000" class="w-full bg-slate-950 border border-red-400/60 rounded-xl px-3 py-2 text-xs font-extrabold text-red-200 text-center">
+                        <button onclick="createRaceChallenge()" ${sel ? '' : 'disabled'} class="w-full bg-red-600 hover:bg-red-500 disabled:opacity-40 text-white font-bold py-2 rounded-xl text-xs">🆚 Publier mon défi</button>
+                    `}
+                </div>
+                <div class="text-xs font-bold text-slate-300">Défis ouverts dans le salon</div>
+                ${openCh.length === 0 ? '<div class="text-[11px] text-slate-500">Aucun défi pour l’instant.</div>' : openCh.map(ch => `
+                    <button onclick="joinRaceChallenge('${escapeHtml(ch.hostId)}')" ${sel ? '' : 'disabled'} class="w-full bg-slate-950 border border-emerald-500/40 hover:bg-emerald-950/30 disabled:opacity-40 p-3 rounded-2xl text-left flex justify-between items-center">
+                        <div><div class="font-bold text-sm text-white">${escapeHtml(ch.hostName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(ch.carName)} • ${ch.carTime.toFixed(2)} s</div></div>
+                        <div class="text-xs font-extrabold text-emerald-300">Accepter • ${ch.bet.toLocaleString('fr-FR')} €</div>
+                    </button>`).join('')}
+            </div>
+        `;
+    } else if (currentModalTab === 'immeuble') {
+        const B = playerState.building || { owned: false, rent: 500, upgrade: 0 };
+        if (!B.owned) {
+            body.innerHTML = `
+                <div class="bg-slate-950/80 border border-slate-600 rounded-2xl p-4 space-y-3">
+                    <div class="font-bold text-white">🏢 Immeuble Locatif — 10 appartements</div>
+                    <p class="text-[11px] text-slate-300 leading-relaxed">Tu fixes le loyer entre 500 € et 1 000 € par jour et par appartement. À 500 €, les 10 locataires paient. Plus le loyer monte, moins il y a de chances que tous les locataires paient : 100 % de chances à 500 €, 40 % à 1 000 €. Si tout le monde ne paie pas, tu ne touches rien ce jour-là.</p>
+                    <p class="text-[11px] text-slate-400">Un jour de jeu dure environ 10 minutes réelles. Les loyers sont encaissés à chaque nouveau jour.</p>
+                    <button onclick="buyBuilding()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2.5 rounded-xl text-xs">Acheter l’immeuble (${BUILDING_CFG.price.toLocaleString('fr-FR')} €)</button>
+                </div>`;
+        } else {
+            const p = buildingPaymentChance(B.rent);
+            const rent = buildingExpectedRent(B);
+            const bonus = Math.round(buildingDailyBonus(B.upgrade || 0));
+            const maxed = (B.upgrade || 0) >= BUILDING_CFG.upgradeMax;
+            const nextCost = Math.round(BUILDING_CFG.upgradeBase * Math.pow(BUILDING_CFG.upgradeGrowth, B.upgrade || 0));
+            const nextBonus = maxed ? 0 : Math.round(buildingUpgradeBonus((B.upgrade || 0) + 1));
+            body.innerHTML = `
+                <div class="space-y-3">
+                    <div class="bg-slate-950/80 border border-slate-600 rounded-2xl p-4 space-y-3">
+                        <div class="font-bold text-white">🏢 Tes 10 appartements • Amélioration ${B.upgrade || 0}/${BUILDING_CFG.upgradeMax}</div>
+                        <div class="text-[11px] text-slate-300">Loyer actuel : <strong>${B.rent.toLocaleString('fr-FR')} € / jour / appart.</strong> • Chance que tous paient : <strong>${Math.round(p * 100)} %</strong></div>
+                        <div class="text-[11px] text-emerald-300 font-bold">Revenu moyen : ${rent.toLocaleString('fr-FR')} € de loyers (tout ou rien) + ${bonus.toLocaleString('fr-FR')} € d’améliorations par jour</div>
+                        <div class="flex flex-wrap gap-2 items-center justify-center">
+                            <input id="bld-rent-input" type="number" min="500" max="1000" step="10" value="${B.rent}" class="w-28 bg-slate-950 border border-amber-400/60 rounded-xl px-3 py-2 text-xs font-extrabold text-amber-200 text-center">
+                            <button onclick="setBuildingRentFromInput()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs">🏷️ Fixer le loyer (500 à 1 000 €)</button>
+                        </div>
+                    </div>
+                    <div class="bg-slate-950/80 border border-amber-500/40 rounded-2xl p-3.5 space-y-2">
+                        <div class="text-xs font-bold text-amber-300">🛠️ Améliorations (1 à 20)</div>
+                        <div class="text-[11px] text-emerald-300">${maxed ? 'Niveau max atteint' : `Prochaine amélioration : +${nextBonus.toLocaleString('fr-FR')} € par jour`}</div>
+                        <button onclick="upgradeBuilding()" ${maxed ? 'disabled' : ''} class="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold py-2 rounded-xl text-xs">
+                            ${maxed ? 'Niveau max ✓' : `Améliorer (${nextCost.toLocaleString('fr-FR')} €)`}
+                        </button>
+                    </div>
+                </div>`;
+        }
     } else if (currentModalTab === 'upgrade') {
-        const nextHouseCost = [1000, 3500, 10000][playerState.houseLevel] || null;
         body.innerHTML = `
             <div class="space-y-3">
                 <div class="bg-amber-950/40 border border-amber-500/30 rounded-xl p-2.5 text-[11px] text-amber-100">
-                    <strong>🏡 EXTENSION DE LA VILLA :</strong> Agrandis ta propriété pour augmenter sa valeur et ton revenu passif permanent !
+                    <strong>🏡 VILLA :</strong> 50 niveaux, puis 5 niveaux bonus (PS5, femme de ménage, cinéma, chef, hélicoptère). Chaque niveau coûte plus cher, mais rapporte davantage en revenu passif.
                 </div>
-                <div class="bg-slate-950/70 border border-amber-500/40 p-4 rounded-2xl flex justify-between items-center">
-                    <div>
-                        <div class="font-bold text-sm text-white">🏡 ${['Studio', 'Appartement', 'Maison', 'Villa avec Piscine'][playerState.houseLevel] || 'Villa'} (niv. ${playerState.houseLevel + 1}/4) — Villa de ${escapeHtml(playerState.name)}</div>
-                        <div class="text-xs text-amber-300">${playerState.houseLevel >= 3 ? 'Villa avec Piscine débloquée !' : 'Prochain palier : ' + ['Appartement', 'Maison', 'Villa avec Piscine'][playerState.houseLevel] + ' (+12 €/s). Ta villa est privée : même entrée pour tous, mais chacun a la sienne.'}</div>
-                    </div>
-                    ${nextHouseCost ? `
-                        <button onclick="upgradeHouse(${nextHouseCost})" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs">
-                            Améliorer (${nextHouseCost} €)
-                        </button>
-                    ` : '<span class="text-xs font-bold text-emerald-400">Niveau Max ✓</span>'}
-                </div>
+                ${renderStreamCard('villa')}
+                ${renderVillaBonusCard()}
             </div>
         `;
     } else if (currentModalTab === 'ins_life') {
@@ -7401,8 +7753,8 @@ function renderActivityBody() {
                     <div class="flex justify-between items-center">
                         <div>
                             <div class="text-xs font-extrabold uppercase text-yellow-300">🏛️ Braquage de la Banque Nationale</div>
-                            <div class="text-sm font-bold text-white">Butin : 60 à 80 % des banques en circulation (${Math.floor(getBanksInCirculation() * 0.6).toLocaleString('fr-FR')} € à ${Math.floor(getBanksInCirculation() * 0.8).toLocaleString('fr-FR')} €)</div>
-                            <div class="text-[11px] text-rose-300 font-bold">🚓 Échec : 2 min de prison + tu perds 80 % de ton cash ET de ta banque</div>
+                            <div class="text-sm font-bold text-white">Butin : 40 à 60 % des banques en circulation (${Math.floor(getBanksInCirculation() * 0.4).toLocaleString('fr-FR')} € à ${Math.floor(getBanksInCirculation() * 0.8).toLocaleString('fr-FR')} €)</div>
+                            <div class="text-[11px] text-rose-300 font-bold">🚓 Échec : 2 min de prison + tu perds 50 % de ton compte courant ET tout ton cash (l’épargne reste protégée)</div>
                         </div>
                         <div class="bg-slate-900 border border-emerald-400/50 px-3 py-2 rounded-xl text-right">
                             <div class="text-[10px] text-slate-400 uppercase font-bold">Chance de réussite</div>
@@ -7422,7 +7774,7 @@ function renderActivityBody() {
                     <div>${playerState.energy >= HEIST_ENERGY_COST ? '✅' : '❌'} Énergie : ${HEIST_ENERGY_COST}% requis</div>
                     <div>${playerState.health >= 30 ? '✅' : '❌'} Vie : 30% minimum</div>
                     <div>${cdLeft <= 0 ? '✅' : '⏳'} Police : ${cdLeft <= 0 ? 'la voie est libre' : cdLeft + 's avant le prochain braquage'}</div>
-                    <div class="text-rose-300">⚠️ Échec : prison, amende de 10 000 €, -25% de vie. Le matériel est perdu dans tous les cas.</div>
+                    <div class="text-rose-300">⚠️ Échec : prison, -50 % du compte courant, tout ton cash et -25% de vie. Le matériel est perdu dans tous les cas.</div>
                 </div>
                 <button onclick="attemptBankHeist()" class="w-full ${ready ? 'bg-yellow-500 hover:bg-yellow-400 text-slate-950' : 'bg-slate-800 text-slate-400'} font-game font-extrabold py-3 rounded-2xl text-sm">
                     💰 BRAQUER LA BANQUE
@@ -7566,9 +7918,119 @@ function buyHeistGear(id) {
     renderActivityBody();
 }
 
+// --- BANQUE : compte courant + livrets (intérêts par minute, plafonnés) ---
+let lastBankInterestAt = 0;
+const BANK_ACCOUNTS = [
+    { key: 'courant', name: '💳 Compte Courant', desc: 'Sans intérêt, accès immédiat', rate: 0, cap: null },
+    { key: 'livret_jeune', name: '🎓 Livret Jeune', desc: 'Plafond 1 600 € • max 10 €/s', rate: (10 * 5) / 1600, cap: 1600 },
+    { key: 'livret_a', name: '📘 Livret A', desc: 'Plafond 22 950 € • max 75 €/s', rate: (75 * 5) / 22950, cap: 22950 },
+    { key: 'famille', name: '👨‍👩‍👧 Compte Famille', desc: 'Plafond 5 000 000 € • dépôt par Lucia uniquement', rate: 2 / 100, cap: 5000000, depositable: false },
+    { key: 'epargne', name: '🏦 Épargne Long Terme', desc: 'Plafond 1 000 000 € • max 800 €/s', rate: (800 * 5) / 1000000, cap: 1000000 }
+];
+function getAccBal(key) {
+    return key === 'courant' ? (playerState.vaultBalance || 0) : ((playerState.savings || {})[key] || 0);
+}
+function setAccBal(key, v) {
+    if (key === 'courant') { playerState.vaultBalance = Math.max(0, v); return; }
+    if (!playerState.savings) playerState.savings = {};
+    playerState.savings[key] = Math.max(0, v);
+}
+// Total de toutes les banques (utilisé pour le classement et la richesse)
+function getBankTotal(p) {
+    const sav = (p && p.savings) || {};
+    return Math.floor((p?.vaultBalance || 0) + Object.values(sav).reduce((a, b) => a + (b || 0), 0));
+}
+// Intérêts simples par minute, bornés par le plafond (pas de croissance exponentielle)
+// Intérêts versés en cash toutes les 5 s (ils ne s'ajoutent pas au solde du livret)
+function applyBankInterest() {
+    if (!isBankOpen()) return 0;
+    let paid = 0;
+    BANK_ACCOUNTS.forEach(a => {
+        if (!a.rate) return;
+        const bal = getAccBal(a.key);
+        if (bal <= 0) return;
+        const base = a.cap === null ? bal : Math.min(bal, a.cap);
+        paid += base * a.rate;
+    });
+    return paid;
+}
+function bankMove(key, dir) {
+    const acc = BANK_ACCOUNTS.find(a => a.key === key);
+    if (!acc) return;
+    if (dir > 0 && acc.depositable === false) return showToast('🔒 Seule Lucia peut déposer sur le Compte Famille.', 'error');
+    const inp = document.getElementById('vault-amt-input');
+    const amt = Math.max(1, parseInt(inp?.value, 10) || vaultCustomAmount || 1);
+    vaultCustomAmount = amt;
+    const bal = getAccBal(key);
+    if (dir > 0) {
+        const room = acc.cap === null ? Infinity : Math.max(0, acc.cap - bal);
+        if (room <= 0) return showToast(`🔒 ${acc.name} est plein (${acc.cap.toLocaleString('fr-FR')} €).`, 'error');
+        const n = Math.floor(Math.min(playerState.money, amt, room));
+        if (n <= 0) return showToast('❌ Pas de cash à déposer !', 'error');
+        playerState.money -= n;
+        setAccBal(key, bal + n);
+        showToast(`📥 +${n.toLocaleString('fr-FR')} € sur ${acc.name}`, 'success');
+    } else {
+        const n = Math.floor(Math.min(bal, amt));
+        if (n <= 0) return showToast('❌ Compte vide !', 'error');
+        setAccBal(key, bal - n);
+        playerState.money += n;
+        if (key === 'famille') {
+            playerState.familyHappiness = Math.max(0, getFamilyHappiness() - 3);
+            showToast(`😟 Le bonheur de la famille baisse (${playerState.familyHappiness}%)`, 'info');
+        }
+        showToast(`📤 Retrait de ${n.toLocaleString('fr-FR')} € de ${acc.name}`, 'info');
+    }
+    playSound('coin');
+    updateHUD();
+    saveGame(true);
+    renderActivityBody();
+}
+
+function getFamilyHappiness() { return Math.max(0, Math.min(100, playerState.familyHappiness ?? 60)); }
+// Bonheur de la famille : 20 % du rendement à 0, 100 % à 100
+function luciaMult() { return 0.2 + 0.8 * getFamilyHappiness() / 100; }
+function getLuciaPerSec() {
+    if (!playerState.isMarried) return 0;
+    const lvl = (playerState.levels || {}).lucia || 0;
+    return streamIncPerSec(LEVEL_STREAMS.lucia, lvl) * luciaMult();
+}
+function renderLuciaJobCard() {
+    const s = LEVEL_STREAMS.lucia;
+    const lvl = (playerState.levels || {}).lucia || 0;
+    const maxed = lvl >= s.maxLevel;
+    const perSec = getLuciaPerSec();
+    return `
+        <div class="bg-slate-950/80 border border-pink-400/40 rounded-2xl p-3.5 space-y-2 mt-3">
+            <div class="flex justify-between items-center gap-2 flex-wrap">
+                <div class="font-bold text-sm text-white">${s.name}</div>
+                <div class="text-xs font-extrabold text-amber-300">Niv. ${lvl}/${s.maxLevel}</div>
+            </div>
+            <div class="text-[11px] text-slate-300">Bonheur famille : <strong>${Math.round(getFamilyHappiness())}%</strong> → rendement x${luciaMult().toFixed(2)}</div>
+            <div class="text-[11px] text-emerald-300">Salaire versé sur le Compte Famille : +${perSec.toFixed(2)} €/s</div>
+            <button onclick="buyLuciaLevel()" ${maxed ? 'disabled' : ''} class="w-full bg-pink-600 hover:bg-pink-500 disabled:opacity-40 text-white font-bold py-2 rounded-xl text-xs">
+                ${maxed ? 'Niveau max ✓' : `Améliorer son métier (${streamCost(s, lvl).toLocaleString('fr-FR')} €)`}
+            </button>
+        </div>`;
+}
+function buyLuciaLevel() {
+    buyStreamLevel('lucia');
+    openLuciaModal();
+}
+
+// Équivalent en €/s des intérêts bancaires (affiché dans le revenu passif)
+function getBankPerSec() {
+    return BANK_ACCOUNTS.reduce((sum, a) => {
+        if (!a.rate) return sum;
+        const bal = getAccBal(a.key);
+        const base = a.cap === null ? bal : Math.min(bal, a.cap);
+        return sum + base * a.rate / 5;
+    }, 0);
+}
+
 function getBanksInCirculation() {
-    const others = Object.values(remotePlayers).reduce((sum, rp) => sum + Math.max(0, Math.floor(rp.vaultBalance || 0)), 0);
-    return Math.max(0, Math.floor(playerState.vaultBalance || 0)) + others;
+    const others = Object.values(remotePlayers).reduce((sum, rp) => sum + Math.max(0, rp.bankTotal ?? Math.floor(rp.vaultBalance || 0)), 0);
+    return getBankTotal(playerState) + others;
 }
 
 function attemptBankHeist() {
@@ -7589,7 +8051,7 @@ function attemptBankHeist() {
 
     const roll = Math.random() * 100;
     if (roll < ch.total) {
-        const loot = Math.floor(getBanksInCirculation() * (0.6 + Math.random() * 0.2));
+        const loot = Math.floor(getBanksInCirculation() * (0.4 + Math.random() * 0.2));
         playerState.money += loot;
         playerState.totalEarned = (playerState.totalEarned || 0) + loot;
         playerState.heistsWon = (playerState.heistsWon || 0) + 1;
@@ -7614,11 +8076,481 @@ function attemptBankHeist() {
         playerState.heistsFailed = (playerState.heistsFailed || 0) + 1;
         playerState.health = Math.max(5, playerState.health - 25);
         showToast('🚨 Alarme déclenchée ! La police arrive...', 'error');
-        const lostVault = Math.floor((playerState.vaultBalance || 0) * 0.8);
+        // Échec : 50 % du compte courant saisi, tout ton cash saisi, puis prison
+        const lostVault = Math.floor((playerState.vaultBalance || 0) * 0.5);
+        const lostCash = Math.floor(playerState.money);
         playerState.vaultBalance = Math.max(0, (playerState.vaultBalance || 0) - lostVault);
-        showToast(`🏦 Banque saisie : -${lostVault.toLocaleString('fr-FR')} € (80 %)`, 'error');
-        sendToPrison(Math.floor(playerState.money * 0.8), 120);
+        playerState.money = 0;
+        showToast(`🏦 Compte courant saisi : -${lostVault.toLocaleString('fr-FR')} € (50 %) • Cash saisi : -${lostCash.toLocaleString('fr-FR')} €`, 'error');
+        sendToPrison(0, 120);
     }
+}
+
+// --- REVENUS À 50 NIVEAUX (prix et rendement exponentiels, plafonnés à 50) ---
+const LEVEL_STREAMS = {
+    villa: { name: '🏡 Villa — Revenus locatifs', baseCost: 5000, costGrowth: 1.22, baseInc: 0.5, incGrowth: 1.1, maxLevel: 50 },
+    interim: { name: '💼 Agence Intérim — Contrats longs', baseCost: 500, costGrowth: 1.2, baseInc: 0.8, incGrowth: 1.1, maxLevel: 90,
+        // Après le niveau 50 : promotions (10 niveaux par rang), prix en forte hausse, gain par niveau bien plus élevé
+        tierStart: 50, tierSize: 10, tierCostGrowth: 1.32, tierIncGrowth: 1.08,
+        tiers: [
+            { name: 'Responsable des intérimaires', icon: '🧑‍💼', inc: 120 },
+            { name: 'Directeur', icon: '🕴️', inc: 300 },
+            { name: 'Président', icon: '👑', inc: 650 },
+            { name: 'Grand Christ Cosmique', icon: '🌌', inc: 1000 }
+        ] },
+    lucia: { name: '💃 Strip-teaseuse (Lucia)', baseCost: 3000, costGrowth: 1.22, baseInc: 5, incGrowth: 1.0958, maxLevel: 50 },
+    delivery: { name: '🚲 Concession Mobilité', baseCost: 150, costGrowth: 1.2, baseInc: 0.6, incGrowth: 1.1, maxLevel: 50 },
+    flyers: { name: '🍔 Réseau Restauration', baseCost: 120, costGrowth: 1.2, baseInc: 0.5, incGrowth: 1.1, maxLevel: 50 },
+    dropship: { name: '🏢 Parc Immobilier', baseCost: 600, costGrowth: 1.2, baseInc: 0.8, incGrowth: 1.1, maxLevel: 50 },
+    mining: { name: '🖥️ Infrastructure Tech', baseCost: 900, costGrowth: 1.2, baseInc: 0.9, incGrowth: 1.1, maxLevel: 50 }
+};
+// Coût pour passer du niveau lvl au niveau lvl+1
+function streamCost(s, lvl) {
+    if (s.tiers && lvl >= s.tierStart) {
+        return Math.round(s.baseCost * Math.pow(s.costGrowth, s.tierStart) * Math.pow(s.tierCostGrowth, lvl - s.tierStart + 1));
+    }
+    return Math.round(s.baseCost * Math.pow(s.costGrowth, lvl));
+}
+// Rang d'un flux à paliers (intérim) selon son niveau
+function streamRank(s, lvl) {
+    if (!s.tiers) return null;
+    if (lvl <= s.tierStart) return { name: 'Intérimaire', icon: '💼' };
+    return s.tiers[Math.min(s.tiers.length - 1, Math.floor((lvl - s.tierStart - 1) / s.tierSize))];
+}
+// Revenu total (€/s) au niveau lvl : somme des niveaux 1..lvl
+function streamIncPerSec(s, lvl) {
+    if (lvl <= 0) return 0;
+    const baseLvl = s.tiers ? Math.min(lvl, s.tierStart) : lvl;
+    let total = s.baseInc * (Math.pow(s.incGrowth, baseLvl) - 1) / (s.incGrowth - 1);
+    if (s.tiers && lvl > s.tierStart) {
+        for (let L = s.tierStart + 1; L <= lvl; L++) {
+            const k = Math.floor((L - s.tierStart - 1) / s.tierSize);
+            const i = (L - s.tierStart - 1) % s.tierSize;
+            total += s.tiers[Math.min(s.tiers.length - 1, k)].inc * Math.pow(s.tierIncGrowth, i);
+        }
+    }
+    return total;
+}
+const VILLA_BONUS = [
+    { icon: '🎮', name: 'PS5 + GTA', cost: 500000000000, income: 4000, happy: 1, family: 0, desc: '+1 % de bonheur toutes les heures' },
+    { icon: '🧹', name: 'Femme de ménage', cost: 700000000000, income: 6000, happy: 0, family: 1, desc: '+1 % de bonheur famille toutes les heures' },
+    { icon: '🎬', name: 'Cinéma privé', cost: 1000000000000, income: 9000, happy: 2, family: 0, desc: '+2 % de bonheur toutes les heures' },
+    { icon: '👨‍🍳', name: 'Chef cuisinier à domicile', cost: 1500000000000, income: 14000, happy: 1, family: 2, desc: '+1 % bonheur et +2 % bonheur famille / heure' },
+    { icon: '🚁', name: 'Hélipad & hélicoptère', cost: 2500000000000, income: 25000, happy: 3, family: 3, desc: '+3 % bonheur et +3 % bonheur famille / heure' }
+];
+function getVillaBonusIncome() {
+    let t = 0;
+    for (let i = 0; i < (playerState.villaBonus || 0); i++) t += VILLA_BONUS[i].income;
+    return t;
+}
+// Bonus de bonheur : x % par heure de jeu (1 h de jeu = GAME_DAY_MS / 24), appliqué chaque seconde
+function applyVillaBonusTick() {
+    const n = playerState.villaBonus || 0;
+    if (!n) return;
+    const perHourToSec = 1000 / (GAME_DAY_MS / 24);
+    let h = 0, f = 0;
+    for (let i = 0; i < n; i++) { h += VILLA_BONUS[i].happy; f += VILLA_BONUS[i].family; }
+    if (h) playerState.happiness = Math.min(100, playerState.happiness + h * perHourToSec);
+    if (f && playerState.isMarried) playerState.familyHappiness = Math.min(100, getFamilyHappiness() + f * perHourToSec);
+}
+function renderVillaBonusCard() {
+    const lvl = (playerState.levels || {}).villa || 0;
+    if (lvl < LEVEL_STREAMS.villa.maxLevel) return `<div class="text-[11px] text-slate-400 bg-slate-950/60 border border-slate-700 rounded-xl p-2.5 mt-3">🔒 Atteins le niveau 50 de la villa pour débloquer 5 niveaux bonus (PS5, femme de ménage…).</div>`;
+    const owned = playerState.villaBonus || 0;
+    return `
+        <div class="bg-slate-950/80 border border-fuchsia-400/40 rounded-2xl p-3.5 space-y-2 mt-3">
+            <div class="flex justify-between items-center"><div class="font-bold text-sm text-white">✨ Niveaux bonus de la villa</div><div class="text-xs font-extrabold text-fuchsia-300">${owned}/${VILLA_BONUS.length}</div></div>
+            ${VILLA_BONUS.map((b, i) => `
+                <div class="flex justify-between items-center gap-2 bg-slate-900/80 border ${i < owned ? 'border-emerald-500/50' : 'border-slate-700'} rounded-xl p-2">
+                    <div class="text-[11px]"><div class="font-bold text-white">${b.icon} ${b.name} ${i < owned ? '✓' : ''}</div><div class="text-slate-400">${b.desc} • +${b.income.toLocaleString('fr-FR')} €/s</div></div>
+                    ${i === owned ? `<button onclick="buyVillaBonus()" class="bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] whitespace-nowrap">${b.cost.toLocaleString('fr-FR')} €</button>` : ''}
+                </div>`).join('')}
+        </div>`;
+}
+function buyVillaBonus() {
+    const i = playerState.villaBonus || 0;
+    const b = VILLA_BONUS[i];
+    if (!b) return showToast('🏆 Tous les bonus de la villa sont débloqués !', 'info');
+    if (((playerState.levels || {}).villa || 0) < LEVEL_STREAMS.villa.maxLevel) return showToast('🔒 Villa niveau 50 requis.', 'error');
+    if (playerState.money < b.cost) return showToast(`❌ Il te faut ${b.cost.toLocaleString('fr-FR')} € !`, 'error');
+    playerState.money -= b.cost;
+    playerState.villaBonus = i + 1;
+    playSound('win');
+    showToast(`${b.icon} ${b.name} installé ! (+${b.income.toLocaleString('fr-FR')} €/s • ${b.desc})`, 'success');
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+function getLevelIncomePerSec() {
+    const lv = playerState.levels || {};
+    return getVillaBonusIncome() + Object.keys(LEVEL_STREAMS).filter(k => k !== 'lucia' && !(k === 'interim' && !isBankOpen())).reduce((sum, k) => sum + streamIncPerSec(LEVEL_STREAMS[k], lv[k] || 0), 0);
+}
+function renderStreamCard(key) {
+    const s = LEVEL_STREAMS[key];
+    const lvl = (playerState.levels || {})[key] || 0;
+    const maxed = lvl >= s.maxLevel;
+    const inc = streamIncPerSec(s, lvl);
+    const nextGain = maxed ? 0 : streamIncPerSec(s, lvl + 1) - inc;
+    return `
+        <div class="bg-slate-950/80 border border-amber-500/40 rounded-2xl p-3.5 space-y-2 mt-3">
+            <div class="flex justify-between items-center gap-2 flex-wrap">
+                <div class="font-bold text-sm text-white">${s.name}</div>
+                <div class="text-xs font-extrabold text-amber-300">Niv. ${lvl}/${s.maxLevel}</div>
+            </div>
+            ${s.tiers ? `<div class="text-[11px] text-violet-300 font-bold">${streamRank(s, lvl).icon} Rang actuel : ${streamRank(s, lvl).name}${lvl >= s.maxLevel ? '' : (lvl < s.tierStart ? ` • Promotion « ${s.tiers[0].name} » au niveau ${s.tierStart + 1}` : '')}</div>` : ''}
+            <div class="text-[11px] text-emerald-300">Revenu actuel : +${inc.toFixed(1)} €/s${maxed ? '' : ` • prochain niveau : +${nextGain.toFixed(2)} €/s`}</div>
+            <button onclick="buyStreamLevel('${key}')" ${maxed ? 'disabled' : ''} class="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold py-2 rounded-xl text-xs">
+                ${maxed ? 'Niveau max ✓' : `Améliorer (${streamCost(s, lvl).toLocaleString('fr-FR')} €)`}
+            </button>
+        </div>`;
+}
+function buyStreamLevel(key) {
+    const s = LEVEL_STREAMS[key];
+    if (!s) return;
+    if (!playerState.levels) playerState.levels = { villa: 0, interim: 0 };
+    const lvl = playerState.levels[key] || 0;
+    if (lvl >= s.maxLevel) return showToast('🏆 Niveau maximum atteint !', 'info');
+    const cost = streamCost(s, lvl);
+    if (playerState.money < cost) return showToast(`❌ Il te faut ${cost.toLocaleString('fr-FR')} € !`, 'error');
+    playerState.money -= cost;
+    playerState.levels[key] = lvl + 1;
+    if (s.tiers) {
+        const before = streamRank(s, lvl).name, after = streamRank(s, lvl + 1).name;
+        if (before !== after) showToast(`🎉 PROMOTION ! Tu deviens ${after} !`, 'success');
+    }
+    if (key === 'villa') {
+        const newHouse = Math.min(3, Math.floor((lvl + 1) / 13));
+        if (newHouse !== playerState.houseLevel) {
+            playerState.houseLevel = newHouse;
+            if (playerState.currentBuilding === 'home') { const hb = BUILDINGS.find(x => x.id === 'home'); if (hb) buildInteriorScene(hb); }
+        }
+    }
+    playSound('coin');
+    showToast(`📈 ${s.name} niveau ${lvl + 1} ! (+${streamIncPerSec(s, lvl + 1).toFixed(1)} €/s)`, 'success');
+    updateHUD();
+    saveGame(true);
+    renderActivityBody();
+}
+
+// --- IMMEUBLE LOCATIF : 10 appartements, loyers fixés par le joueur, 20 améliorations ---
+const BUILDING_CFG = { price: 1000000, units: 10, rentMin: 500, rentMax: 1000, upgradeMax: 20, upgradeBase: 100000, upgradeGrowth: 1.25 };
+// Chance qu'un locataire paie : 100 % à 500 €, 40 % à 1 000 €
+function buildingPaymentChance(rent) {
+    return Math.max(0.4, Math.min(1, 1 - ((rent - BUILDING_CFG.rentMin) / (BUILDING_CFG.rentMin)) * 0.6));
+}
+// Gain quotidien ajouté par l'amélioration n (1..20), exponentiel de 1 500 € à 3 000 €
+function buildingUpgradeBonus(n) { return 1500 * Math.pow(2, (n - 1) / 19); }
+function buildingDailyBonus(lvl) {
+    let t = 0;
+    for (let n = 1; n <= lvl; n++) t += buildingUpgradeBonus(n);
+    return t;
+}
+function buildingExpectedRent(b) {
+    return Math.round(BUILDING_CFG.units * buildingPaymentChance(b.rent) * b.rent);
+}
+function getBuildingPerSecEstimate() {
+    const b = playerState.building;
+    if (!b || !b.owned) return 0;
+    return (buildingExpectedRent(b) + buildingDailyBonus(b.upgrade || 0)) / 600;
+}
+// Appelé à chaque nouveau jour de jeu (environ toutes les 10 minutes réelles)
+function collectBuildingDay() {
+    const b = playerState.building;
+    if (!b || !b.owned) return;
+    // Tout ou rien : soit tous les locataires paient, soit aucun ce jour-là
+    const p = buildingPaymentChance(b.rent);
+    const rentGot = Math.random() < p ? BUILDING_CFG.units * b.rent : 0;
+    const bonus = Math.round(buildingDailyBonus(b.upgrade || 0));
+    const total = rentGot + bonus;
+    if (total <= 0) return;
+    playerState.money += total;
+    playerState.totalEarned = (playerState.totalEarned || 0) + total;
+    const msg = rentGot > 0 ? `${rentGot.toLocaleString('fr-FR')} € de loyers` : 'aucun loyer (locataires absents)';
+    showToast(`🏢 Loyers du jour : +${total.toLocaleString('fr-FR')} € (${msg} + ${bonus.toLocaleString('fr-FR')} € améliorations)`, 'success');
+}
+function buyBuilding() {
+    if (playerState.building && playerState.building.owned) return showToast('🏢 Tu possèdes déjà l’immeuble.', 'info');
+    if (playerState.money < BUILDING_CFG.price) return showToast(`❌ Il te faut ${BUILDING_CFG.price.toLocaleString('fr-FR')} € en cash !`, 'error');
+    playerState.money -= BUILDING_CFG.price;
+    playerState.building = { owned: true, rent: BUILDING_CFG.rentMin, upgrade: 0 };
+    playSound('win');
+    showToast('🏢 Immeuble acheté ! Fixe maintenant tes loyers.', 'success');
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+function setBuildingRentFromInput() {
+    const inp = document.getElementById('bld-rent-input');
+    const v = Math.round(parseInt(inp?.value, 10) || BUILDING_CFG.rentMin);
+    playerState.building.rent = Math.max(BUILDING_CFG.rentMin, Math.min(BUILDING_CFG.rentMax, v));
+    showToast(`🏷️ Loyer fixé à ${playerState.building.rent.toLocaleString('fr-FR')} € / jour`, 'success');
+    saveGame(true); renderActivityBody();
+}
+function upgradeBuilding() {
+    const b = playerState.building;
+    if (!b || !b.owned) return;
+    if ((b.upgrade || 0) >= BUILDING_CFG.upgradeMax) return showToast('🏆 Immeuble au niveau max !', 'info');
+    const cost = Math.round(BUILDING_CFG.upgradeBase * Math.pow(BUILDING_CFG.upgradeGrowth, b.upgrade || 0));
+    if (playerState.money < cost) return showToast(`❌ Il te faut ${cost.toLocaleString('fr-FR')} € !`, 'error');
+    playerState.money -= cost;
+    b.upgrade = (b.upgrade || 0) + 1;
+    playSound('win');
+    showToast(`🛠️ Immeuble niveau ${b.upgrade} : +${Math.round(buildingUpgradeBonus(b.upgrade))} €/jour`, 'success');
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+
+// --- CIRCUIT : voitures de course tunables, 15 niveaux par voiture, 4 compétences ---
+const RACE_CARS = [
+    { id: 'clio', name: '🚗 Clio RS Stage 1', price: 250000, baseTime: 12.0 },
+    { id: 'm3', name: '🏎️ BMW M3 Préparée', price: 2500000, baseTime: 10.5 },
+    { id: 'gt', name: '🏁 Supercar GT Track', price: 15000000, baseTime: 9.0 }
+];
+const RACE_SKILLS = [
+    { key: 'moteur', label: '🔧 Moteur', per: 0.10 },
+    { key: 'turbo', label: '🌀 Turbo', per: 0.08 },
+    { key: 'pneus', label: '🛞 Pneus', per: 0.06 },
+    { key: 'aero', label: '🪽 Aéro', per: 0.05 }
+];
+const RACE_MAX_LEVEL = 15; // niveau max PAR équipement (moteur, turbo, pneus, aéro)
+// Parking Lucky Racing : zone ouverte à l'ouest de l'avenue (pas un bâtiment)
+const PARKING_SPOT = {
+    id: 'parking',
+    name: 'Parking Lucky Racing',
+    tag: 'Concession de course • Défis de course avec mise',
+    icon: '🏁',
+    stations: [
+        { id: 'race_shop', label: 'Concession Course', icon: '🏎️', x: -50, z: 106, tab: 'race_shop' },
+        { id: 'race_lobby', label: 'Salon des Défis', icon: '🚦', x: -44.5, z: 106, tab: 'race_lobby' }
+    ]
+};
+function getRaceCar(id) { return RACE_CARS.find(c => c.id === id); }
+function getRaceState(id) { return (playerState.raceGarage || {})[id] || null; }
+function raceCarLevels(st) { return st ? RACE_SKILLS.reduce((a, k) => a + (st.skills[k.key] || 0), 0) : 0; }
+function raceCarTime(id) {
+    const c = getRaceCar(id), st = getRaceState(id);
+    if (!c || !st) return null;
+    return c.baseTime - RACE_SKILLS.reduce((a, k) => a + k.per * (st.skills[k.key] || 0), 0);
+}
+function raceUpgCost(c, lvl) { return Math.round(c.price * 0.03 * Math.pow(1.3, lvl)); } // lvl = niveau de l'équipement concerné
+function buyRaceCar(id) {
+    const c = getRaceCar(id);
+    if (!c || getRaceState(id)) return;
+    if (playerState.money < c.price) return showToast(`❌ Il te faut ${c.price.toLocaleString('fr-FR')} € !`, 'error');
+    playerState.money -= c.price;
+    if (!playerState.raceGarage) playerState.raceGarage = {};
+    playerState.raceGarage[id] = { skills: { moteur: 0, turbo: 0, pneus: 0, aero: 0 } };
+    if (!playerState.raceCarSel) playerState.raceCarSel = id;
+    playSound('coin');
+    showToast(`🏁 ${c.name} achetée !`, 'success');
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+function upgradeRaceCar(id, skill) {
+    const c = getRaceCar(id), st = getRaceState(id);
+    if (!c || !st) return;
+    const lvl = (st.skills[skill] || 0);
+    if (lvl >= RACE_MAX_LEVEL) return showToast('🏆 Cet équipement est au niveau max !', 'info');
+    const cost = raceUpgCost(c, lvl);
+    if (playerState.money < cost) return showToast(`❌ Il te faut ${cost.toLocaleString('fr-FR')} € !`, 'error');
+    playerState.money -= cost;
+    st.skills[skill] = (st.skills[skill] || 0) + 1;
+    playSound('coin');
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+function selectRaceCar(id) {
+    if (!getRaceState(id)) return;
+    playerState.raceCarSel = id;
+    saveGame(true); renderActivityBody();
+}
+
+// --- COURSES : entraînement solo ou défi entre joueurs du salon (avec mise) ---
+let raceRun = null;
+let activeRaceChallenge = null;
+const appliedRaceMatches = {};
+function myRaceId() { return window.RoomLink?.clientId || 'local_p1'; }
+function getOpenRaceChallenges() {
+    const myId = myRaceId();
+    return Object.values(remotePlayers)
+        .filter(rp => rp && rp.raceChallenge && rp.raceChallenge.hostId !== myId)
+        .map(rp => rp.raceChallenge);
+}
+function createRaceChallenge() {
+    const sel = getRaceState(playerState.raceCarSel);
+    if (!sel) return showToast('🏎️ Choisis une voiture à la Concession d’abord.', 'error');
+    if (activeRaceChallenge) return showToast('⏳ Ton défi est déjà publié.', 'info');
+    const bet = Math.max(1000, Math.floor(parseInt(document.getElementById('race-bet-input')?.value, 10) || 0));
+    if (bet > playerState.money) return showToast('❌ Pas assez de cash pour cette mise.', 'error');
+    activeRaceChallenge = {
+        matchId: 'race_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        hostId: myRaceId(),
+        hostName: playerState.name,
+        carName: getRaceCar(playerState.raceCarSel).name,
+        carTime: raceCarTime(playerState.raceCarSel),
+        bet,
+        createdAt: Date.now()
+    };
+    if (window.RoomLink) window.RoomLink.syncNow();
+    playSound('coin');
+    showToast(`🆚 Défi publié (${bet.toLocaleString('fr-FR')} €) : en attente d’un joueur du salon...`, 'info');
+    renderActivityBody();
+}
+function cancelRaceChallenge() {
+    activeRaceChallenge = null;
+    if (window.RoomLink) window.RoomLink.syncNow();
+    showToast('❌ Défi annulé.', 'info');
+    renderActivityBody();
+}
+function trainRace() {
+    if (!getRaceState(playerState.raceCarSel)) return showToast('🏎️ Choisis une voiture d’abord.', 'error');
+    startRaceCountdown({ mode: 'train', bet: 0, myCarTime: raceCarTime(playerState.raceCarSel) });
+}
+function joinRaceChallenge(hostId) {
+    const ch = (remotePlayers[hostId] || {}).raceChallenge;
+    if (!ch) return showToast('❌ Ce défi n’est plus disponible.', 'error');
+    if (!getRaceState(playerState.raceCarSel)) return showToast('🏎️ Choisis une voiture d’abord.', 'error');
+    if (playerState.money < ch.bet) return showToast(`❌ Il te faut ${ch.bet.toLocaleString('fr-FR')} € en cash pour ce défi.`, 'error');
+    startRaceCountdown({
+        mode: 'duel', bet: ch.bet, matchId: ch.matchId,
+        hostId: ch.hostId, opponent: ch.hostName, oppTime: ch.carTime,
+        myCarTime: raceCarTime(playerState.raceCarSel)
+    });
+}
+
+function startRaceCountdown(ctx) {
+    if (!isRaceNight()) return showToast('🌙 Les runs n’ont lieu que la nuit (20h – 6h).', 'error');
+    raceRun = { ...ctx, phase: 'red', greenAt: 0, token: Date.now() };
+    const tk = raceRun.token;
+    const alive = () => raceRun && raceRun.token === tk;
+    const title = ctx.mode === 'train' ? 'Entraînement solo' : `Défi contre <strong>${escapeHtml(ctx.opponent)}</strong> • Mise <strong>${ctx.bet.toLocaleString('fr-FR')} €</strong>`;
+    openEventModal(`
+        <div class="text-center space-y-3">
+            <div class="text-xs text-slate-300">${title}</div>
+            <div id="race-light" class="text-5xl">🔴</div>
+            <div id="race-msg" class="text-xs text-slate-300">Concentre-toi… ne pars pas avant le vert !</div>
+            <button id="race-go" onclick="raceGo()" class="w-full bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold py-3 rounded-2xl text-sm">🏁 GO ! (ou barre Espace)</button>
+        </div>
+    `, 'border-amber-400');
+    const setLight = (light, msg) => {
+        const l = document.getElementById('race-light'), m = document.getElementById('race-msg');
+        if (l) l.textContent = light;
+        if (m) m.textContent = msg;
+    };
+    // Feu 100% aléatoire : délai imprévisible (1,2 s à 6,5 s), faux signaux orange pour piéger,
+    // et le bouton est actif dès le début → partir trop tôt = faux départ.
+    const rnd = (min, max) => min + Math.random() * (max - min);
+    const greenDelay = rnd(1200, 6500);
+    const fakes = Math.floor(Math.random() * 3); // 0 à 2 faux signaux
+    for (let i = 0; i < fakes; i++) {
+        const t = rnd(500, Math.max(900, greenDelay - 700));
+        setTimeout(() => {
+            if (!alive() || raceRun.phase !== 'red') return;
+            setLight('🟡', 'Attention…');
+            setTimeout(() => { if (alive() && raceRun.phase === 'red') setLight('🔴', 'Concentre-toi…'); }, rnd(250, 600));
+        }, t);
+    }
+    setTimeout(() => {
+        if (!alive()) return;
+        raceRun.phase = 'green';
+        raceRun.greenAt = Date.now();
+        setLight('🟢', 'FONCE !');
+        const go = document.getElementById('race-go');
+        if (go) go.className = 'w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-2xl text-sm';
+        setTimeout(() => { if (alive() && raceRun.phase === 'green') endRace('timeout'); }, 2500);
+    }, greenDelay);
+}
+// Raccourci clavier : Espace = GO pendant une course
+document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && raceRun && document.getElementById('race-go')) {
+        e.preventDefault();
+        if (!e.repeat) raceGo();
+    }
+});
+function raceGo() {
+    if (!raceRun) return;
+    if (raceRun.phase !== 'green') return endRace('false');
+    endRace(Date.now() - raceRun.greenAt);
+}
+function endRace(kind) {
+    if (!raceRun) return;
+    const r = raceRun;
+    raceRun = null;
+    const isDuel = r.mode === 'duel';
+    const myId = myRaceId();
+    let playerTime = null, win = false, title, detail;
+    if (kind === 'false' || kind === 'timeout') {
+        title = kind === 'false' ? '🚨 Départ anticipé !' : '⏱️ Trop lent !';
+        detail = kind === 'false' ? 'Tu es parti avant le vert.' : 'Tu n’as pas démarré à temps.';
+    } else {
+        const reactionSec = Math.max(0.1, kind / 1000);
+        playerTime = r.myCarTime + reactionSec + (Math.random() * 0.6 - 0.3);
+        if (isDuel) {
+            const oppT = r.oppTime + (Math.random() * 0.6 - 0.3);
+            win = playerTime < oppT;
+            detail = `Ton temps : ${playerTime.toFixed(2)} s • ${r.opponent} : ${oppT.toFixed(2)} s`;
+        } else {
+            detail = `Ton temps : ${playerTime.toFixed(2)} s`;
+            const best = playerState.raceBest || (playerState.raceBest = {});
+            if (best[playerState.raceCarSel] === undefined || playerTime < best[playerState.raceCarSel]) {
+                best[playerState.raceCarSel] = playerTime;
+                detail += ' • 🏆 Nouveau record perso !';
+            }
+        }
+    }
+
+    if (isDuel) {
+        // Le joueur qui roule applique son résultat et le publie au joueur qui a lancé le défi
+        const guestWins = win;
+        const winnerId = guestWins ? myId : r.hostId;
+        if (guestWins) {
+            playerState.money += r.bet;
+            playerState.totalEarned = (playerState.totalEarned || 0) + r.bet;
+        } else {
+            playerState.money = Math.max(0, playerState.money - r.bet);
+        }
+        const res = {
+            matchId: r.matchId, hostId: r.hostId, guestId: myId, hostName: r.opponent, guestName: playerState.name,
+            hostTime: r.oppTime, guestTime: playerTime, bet: r.bet,
+            winnerId, winnerName: guestWins ? playerState.name : r.opponent,
+            loserId: guestWins ? r.hostId : myId, loserName: guestWins ? r.opponent : playerState.name,
+            ts: Date.now()
+        };
+        appliedRaceMatches[r.matchId] = true;
+        if (window.RoomLink) window.RoomLink.publishRaceResult(res);
+        win = guestWins;
+        title = title || (win ? '🏆 VICTOIRE !' : '💨 Défaite');
+        if (!title) title = win ? '🏆 VICTOIRE !' : '💨 Défaite';
+    }
+    playSound(win ? 'win' : 'lose');
+    updateHUD(); saveGame(true); renderActivityBody();
+    const showTitle = title || (win ? '🏆 VICTOIRE !' : '💨 Défaite');
+    const money = isDuel ? `<div class="text-sm font-extrabold ${win ? 'text-emerald-300' : 'text-rose-300'}">${win ? '+' : '-'}${r.bet.toLocaleString('fr-FR')} €</div>` : '';
+    openEventModal(`
+        <div class="text-center space-y-3">
+            <div class="text-4xl">${win ? '🏆' : '🏁'}</div>
+            <h2 class="text-xl font-game font-extrabold ${win ? 'text-emerald-400' : 'text-rose-400'}">${showTitle}</h2>
+            <p class="text-xs text-slate-300">${detail}</p>
+            ${money}
+            <button onclick="closeEventModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-2.5 rounded-xl text-xs">Fermer</button>
+        </div>
+    `, win ? 'border-emerald-400' : 'border-rose-400');
+}
+
+// Résultat reçu d'un autre joueur : seul le joueur qui a lancé le défi l'applique ici
+function handleIncomingRaceResult(res) {
+    if (!res || !res.matchId || appliedRaceMatches[res.matchId]) return;
+    const myId = myRaceId();
+    if (res.hostId !== myId) return;
+    appliedRaceMatches[res.matchId] = true;
+    if (activeRaceChallenge && activeRaceChallenge.matchId === res.matchId) activeRaceChallenge = null;
+    const bet = Number(res.bet) || 0;
+    const iWon = res.winnerId === myId;
+    if (iWon) {
+        playerState.money += bet;
+        playerState.totalEarned = (playerState.totalEarned || 0) + bet;
+        playSound('win');
+        showToast(`🏆 ${res.guestName} a perdu le défi : +${bet.toLocaleString('fr-FR')} € !`, 'success');
+    } else {
+        playerState.money = Math.max(0, playerState.money - bet);
+        playSound('lose');
+        showToast(`💨 ${res.guestName} a gagné le défi : -${bet.toLocaleString('fr-FR')} €`, 'error');
+    }
+    updateHUD(); saveGame(true);
+    if (currentModalTab === 'race_lobby') renderActivityBody();
 }
 
 function trainStrengthAtGym(mode, cost) {
@@ -8046,8 +8978,8 @@ function startCrash(betInput) {
     const bet = Math.max(1, parseInt(betInput, 10) || 1);
     if (playerState.money < bet) return showToast('❌ Pas assez de cash !', 'error');
     playerState.money -= bet;
-    const crashTarget = 1.15 + Math.random() * 2.85 * getLuckMultiplier();
-    crashState = { active: true, mult: 1.0, target: crashTarget, bet };
+    const crashTarget = 0.5 + Math.random() * 2.85 * getLuckMultiplier();
+    crashState = { active: true, mult: 0.25, target: crashTarget, bet };
     updateHUD();
     renderActivityBody();
 
@@ -8084,6 +9016,7 @@ function selectStock(sym) {
 }
 
 function tradeStock(sym, deltaQty) {
+    if (!isBourseOpen()) return showToast('🔒 La Bourse est fermée (ouverte de 8h à 19h).', 'error');
     const st = STOCKS[sym];
     const pos = playerState.portfolio[sym] || { shares: 0, avgPrice: 0 };
     if (!st) return;
@@ -8176,22 +9109,7 @@ function doWellnessActivity(idx) {
 }
 
 function buyFiniteHustle(key) {
-    const def = FINITE_HUSTLES.find(h => h.key === key);
-    if (!def) return;
-    const lvl = playerState.hustles[key] || 0;
-    if (lvl >= def.tiers.length) return showToast('🏆 Palier maximum déjà atteint !', 'info');
-    const tier = def.tiers[lvl];
-    if (playerState.money < tier.cost) return showToast(`❌ Il te faut ${tier.cost} € en cash !`, 'error');
-
-    const prevInc = lvl > 0 ? def.tiers[lvl - 1].inc : 0;
-    playerState.money -= tier.cost;
-    playerState.hustles[key] = lvl + 1;
-    playerState.passiveIncome = Number((playerState.passiveIncome - prevInc + tier.inc).toFixed(2));
-    playSound('win');
-    showToast(`🚀 Palier débloqué : ${tier.label} (+${tier.inc} €/s) !`, 'success');
-    updateHUD();
-    saveGame(true);
-    renderActivityBody();
+    buyStreamLevel(key);
 }
 
 function promoteFixedJob() {
@@ -8308,7 +9226,7 @@ const bmBuyPrice = it => Math.max(1, Math.round(it.buy * bmCourse(it.key) * bmPr
 const bmSellPrice = it => Math.max(1, Math.round(it.sell * bmCourse(it.key) * bmPress(it.key, 'sell')));
 const bmBatchBuy = (it, n) => Math.round(bmBuyPrice(it) * (Math.pow(BM_BUY_STEP, n) - 1) / (BM_BUY_STEP - 1));
 const bmBatchSell = (it, n) => Math.round(bmSellPrice(it) * (1 - Math.pow(BM_SELL_STEP, n)) / (1 - BM_SELL_STEP));
-const bmRisk = (it, n) => Math.min(0.9, it.risk * (1 + Math.log2(Math.max(1, n)) * 0.2));
+const bmRisk = (it, n) => Math.min(0.45, it.risk * 0.5 * (1 + Math.log2(Math.max(1, n)) * 0.2));
 
 function bmSetQty(v) {
     if (v === 'max') {
@@ -8438,7 +9356,7 @@ function updateHUD() {
     const vEl = document.getElementById('hud-vault');
     if (vEl) vEl.textContent = `${Math.floor(playerState.vaultBalance).toLocaleString('fr-FR')} €`;
     const iEl = document.getElementById('hud-income');
-    if (iEl) iEl.textContent = `+${playerState.passiveIncome.toFixed(1)} €/s`;
+    if (iEl) iEl.textContent = `+${(playerState.passiveIncome + getLevelIncomePerSec() + getBuildingPerSecEstimate() + getBankPerSec()).toFixed(2)} €/s`;
     const lEl = document.getElementById('hud-luck');
     if (lEl) lEl.textContent = `x${getLuckMultiplier().toFixed(2)}`;
     const marEl = document.getElementById('hud-marital');
@@ -8507,16 +9425,26 @@ function updateHUD() {
 
 // Revenus passifs + Règlement jeux synchronisés + Événements de vie (1s)
 setInterval(() => {
-    const vaultInterest = playerState.vaultBalance * 0.002;
-    const gain = playerState.passiveIncome + vaultInterest;
+    const vaultInterest = (() => {
+        const tNow = Date.now();
+        if (tNow - lastBankInterestAt >= 5000) { lastBankInterestAt = tNow; return applyBankInterest(); }
+        return 0;
+    })();
+    applyVillaBonusTick();
+    const luciaGain = getLuciaPerSec();
+    if (luciaGain > 0) setAccBal('famille', Math.min(5000000, getAccBal('famille') + luciaGain));
+    const gain = playerState.passiveIncome + getLevelIncomePerSec() + vaultInterest;
     if (gain > 0) {
         playerState.money += gain;
         playerState.totalEarned += gain;
     }
-    const prevTime = playerState.timeOfDay;
-    playerState.timeOfDay = (playerState.timeOfDay + 0.04) % 24;
-    if (playerState.timeOfDay < prevTime) {
-        playerState.dayOfWeek = ((playerState.dayOfWeek ?? 0) + 1) % 7;
+    const clk = getGameClock();
+    playerState.timeOfDay = clk.timeOfDay;
+    playerState.dayOfWeek = clk.dayOfWeek;
+    const dayChanged = playerState.lastDayIdx !== undefined && playerState.lastDayIdx !== clk.dayIdx;
+    playerState.lastDayIdx = clk.dayIdx;
+    if (dayChanged) {
+        collectBuildingDay();
         const newDayName = WEEK_DAYS[playerState.dayOfWeek];
 
         // Recharge à 100% de l'énergie du coq uniquement à la fin de chaque journée !
@@ -8596,13 +9524,13 @@ setInterval(() => {
         .split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 10) * 1000;
 
     if (!thiefNPC.active && now >= (thiefNPC.nextSpawnAt || 0)) {
-        thiefNPC.nextSpawnAt = now + 30000 + (personalOffsetMs % 8000);
-        if (Math.random() < 0.45) {
+        thiefNPC.nextSpawnAt = now + 120000 + (personalOffsetMs % 20000);
+        if (Math.random() < 0.4) {
             spawnThiefNow();
         }
     }
 
-    if (now - (playerState.lastMarriageEventAt || 0) >= 35000 + (personalOffsetMs % 8000)) {
+    if (now - SESSION_START_AT >= 10 * 60 * 1000 && now - (playerState.lastMarriageEventAt || 0) >= 35000 + (personalOffsetMs % 8000)) {
         playerState.lastMarriageEventAt = now;
         const eventModalOpen = !document.getElementById('event-modal')?.classList.contains('hidden');
         if (!eventModalOpen && Math.random() < 0.36) {
@@ -8610,10 +9538,10 @@ setInterval(() => {
         }
     }
 
-    if (!playerState.activeInjury && now - (playerState.lastInjuryAt || 0) >= 40000 + (personalOffsetMs % 10000)) {
+    if (!playerState.activeInjury && now - (playerState.lastInjuryAt || 0) >= 150000 + (personalOffsetMs % 20000)) {
         playerState.lastInjuryAt = now;
         const eventModalOpen = !document.getElementById('event-modal')?.classList.contains('hidden');
-        if (!eventModalOpen && Math.random() < 0.32) {
+        if (!eventModalOpen && Math.random() < 0.2) {
             triggerRandomInjuryEvent();
         }
     }
@@ -8823,6 +9751,10 @@ function animateLoop(now) {
         });
     }
 
+    if (thiefNPC.active && !thiefNPC.robberyPromptOpen && Date.now() - (thiefNPC.spawnedAt || 0) > 30000) {
+        showToast('🦹 Le voleur n’a rien attrapé et s’est enfui.', 'info');
+        despawnThief();
+    }
     if (!playerState.currentBuilding && thiefNPC.active && thiefNPC.mesh) {
         if (isInPrison() || Date.now() < (thiefNPC.stunUntil || 0)) {
             thiefNPC.mesh.visible = false;
@@ -8844,7 +9776,7 @@ function animateLoop(now) {
             });
 
             thiefNPC.chasing = minDist < 48;
-            const speed = thiefNPC.chasing ? 10.5 : 6.2;
+            const speed = (thiefNPC.chasing ? 10.5 : 6.2) * 0.85;
             if (minDist > 1.3 && !thiefNPC.robberyPromptOpen) {
                 const dx = targetX - thiefNPC.x;
                 const dz = targetZ - thiefNPC.z;
@@ -8920,9 +9852,19 @@ function animateLoop(now) {
     knockbackVel.x *= Math.pow(0.05, dt);
     knockbackVel.z *= Math.pow(0.05, dt);
 
+    const prevPX = playerState.pos.x, prevPZ = playerState.pos.z;
     const resolved = resolveCollisions(nextX, nextZ);
     playerState.pos.x = resolved.x;
     playerState.pos.z = resolved.z;
+    if (playerState.vehicle === 'racing_bike' && !vipSeated && !isInPrison() && !playerState.currentBuilding) {
+        bikeDistAcc += Math.hypot(playerState.pos.x - prevPX, playerState.pos.z - prevPZ);
+        if (bikeDistAcc >= 20) {
+            bikeDistAcc -= 20;
+            if (Math.random() < 1 / 9) bikeFall();
+        }
+    } else {
+        bikeDistAcc = 0;
+    }
 
     if (Math.hypot(moveX, moveZ) > 0.05) {
         playerState.yaw = Math.atan2(moveX, moveZ);
