@@ -322,7 +322,7 @@
                 <p><strong class="text-rose-400">🎡 Roulette (30s) & 🐎 Chevaux (60s) :</strong> Tirages synchronisés mondialement pour tous les joueurs ! Règle spéciale roulette : après un <strong>0 Vert</strong>, le numéro suivant est obligatoirement <strong>Rouge</strong>.</p>
                 <p><strong class="text-red-400">🐓 Gallodrome (Combats de Coqs PvP) :</strong> Entraîne et améliore ton coq (prix très légèrement progressifs), gère son <strong>énergie ⚡</strong> (qui ne se recharge qu'à la fin de chaque journée en jeu, sans paiement possible), puis lance un défi PvP.</p>
                 <p><strong class="text-amber-300">🥊 Militants LFI & RN (toutes les 4 min) :</strong> Croise les militants <strong>LFI</strong> et <strong>Rassemblement National</strong> sur les trottoirs toutes les 4 minutes pour leur casser la gueule gratuitement !</p>
-                <p><strong class="text-purple-400">🕶️ Marché Noir & Prison :</strong> Caché derrière la Bourse (ruelle Ouest). Gros profits, mais si la police te repère : <strong>1 minute en cellule de prison</strong> et <strong>10 000 € d'amende</strong> !</p>
+                <p><strong class="text-purple-400">🕶️ Marché Noir & Prison :</strong> Deux bâtiments cachés dans la ruelle Ouest : le <strong>Fournisseur</strong> (achat) et le <strong>Receleur</strong> (revente). Quantité au choix, cours qui bougent (plus tu vends, plus le prix baisse un moment). La police peut te cueillir à chaque échange : <strong>1 minute de prison</strong> + amende !</p>
                 <p><strong class="text-pink-300">🩺 Événements de Vie :</strong> Soigne tes blessures (torsion, appendicite, diarrhée...) à la Clinique/Intermarché, surveille le Voleur toutes les 3 min, et gère ta vie maritale.</p>
             </div>
             <button onclick="closeHelpModal()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-game font-bold py-2.5 rounded-xl transition">
@@ -383,8 +383,19 @@
                 this.ready = true;
                 if (window.onMultiplayerBackendReady) window.onMultiplayerBackendReady();
             } catch (e) {
-                console.warn("Mode multi local/offline activé :", e);
+                this.reportError('connexion', e);
             }
+        },
+
+        _lastErr: null,
+        reportError(where, e) {
+            console.warn('Firebase ' + where, e);
+            const code = (e && (e.code || e.message)) || 'erreur inconnue';
+            if (this._lastErr === where + code) return;
+            this._lastErr = where + code;
+            const msg = '\u274c Firebase (' + where + ') : ' + code;
+            if (window.RoomLink) window.RoomLink.setStatus(msg, false);
+            if (window.showToast) window.showToast(msg, 'error');
         },
 
         subscribeRoom(roomCode, onPlayersUpdate, onChatUpdate) {
@@ -397,7 +408,7 @@
                 const list = [];
                 snap.forEach(d => list.push({ id: d.id, ...d.data() }));
                 onPlayersUpdate(list);
-            }, (err) => console.warn(err));
+            }, (err) => this.reportError('lecture', err));
 
             const chatCol = collection(this.db, 'artifacts', this.appId, 'public', 'data', `room_${roomCode}_chat`);
             this.unsubChat = onSnapshot(chatCol, (snap) => {
@@ -405,7 +416,7 @@
                 snap.forEach(d => msgs.push({ id: d.id, ...d.data() }));
                 msgs.sort((a, b) => (a.ts || 0) - (b.ts || 0));
                 onChatUpdate(msgs.slice(-20));
-            }, (err) => console.warn(err));
+            }, (err) => this.reportError('lecture', err));
         },
 
         lastPub: 0,
@@ -418,7 +429,7 @@
                 const clean = JSON.parse(JSON.stringify(payload));
                 const ref = doc(this.db, 'artifacts', this.appId, 'public', 'data', `room_${roomCode}_players`, this.uid);
                 await setDoc(ref, { ...clean, uid: this.uid, updatedAt: now });
-            } catch (e) { console.warn('Firebase publish', e); }
+            } catch (e) { this.reportError('écriture', e); }
         },
 
         async publishState(roomCode, payload) {
@@ -533,7 +544,7 @@ window.RoomLink = {
             x: playerState.pos.x,
             z: playerState.pos.z,
             yaw: playerState.yaw,
-            building: playerState.currentBuilding || null,
+            building: playerState.currentBuilding === 'home' ? ('home@' + this.clientId) : (playerState.currentBuilding || null),
             roosterChallenge: activeRoosterChallenge && activeRoosterChallenge.hostId === this.clientId ? activeRoosterChallenge : null,
             roosterStats: {
                 name: myRooster.name,
@@ -1305,7 +1316,7 @@ const BUILDINGS = [
     },
     {
         id: 'blackmarket',
-        name: 'Ruelle Sombre (Marché Noir)',
+        name: 'Ruelle Sombre (Achat Contrebande)',
         tag: 'Contrebande • Risque Prison 1min + 10 000€',
         icon: '🕶️',
         color: '#94a3b8',
@@ -1317,7 +1328,24 @@ const BUILDINGS = [
         interiorFloor: 0x090d16,
         interiorWall: 0x18181b,
         stations: [
-            { id: 'bm_trade', label: 'Receleur Clandestin', icon: '🕵️', x: 0, z: -3, tab: 'bm_trade' }
+            { id: 'bm_trade', label: 'Fournisseur Clandestin (Achat)', icon: '🛒', x: 0, z: -3, tab: 'bm_trade' }
+        ]
+    },
+    {
+        id: 'fence_sell',
+        name: 'Receleur Clandestin (Revente)',
+        tag: 'Revente de Contrebande • Cours variable • Risque Police',
+        icon: '🕵️',
+        color: '#a78bfa',
+        hex: 0x2e1065,
+        hiddenRadar: true,
+        x: -37.5, z: 8,
+        w: 8.5, d: 9.5, h: 6.5,
+        doorSide: 'west',
+        interiorFloor: 0x0b0716,
+        interiorWall: 0x1e1b2e,
+        stations: [
+            { id: 'bm_sell', label: 'Comptoir du Receleur (Vente)', icon: '💼', x: 0, z: -3, tab: 'bm_sell' }
         ]
     },
     {
@@ -3437,9 +3465,9 @@ function buildRealisticBuilding(b) {
     const doorMesh = new THREE.Mesh(
         new THREE.BoxGeometry(doorW, doorH, 0.45),
         new THREE.MeshStandardMaterial({
-            color: b.id === 'blackmarket' ? 0x475569 : 0xfef08a,
-            emissive: b.id === 'blackmarket' ? 0x64748b : 0xfbbf24,
-            emissiveIntensity: b.id === 'blackmarket' ? 0.4 : 0.95
+            color: (b.id === 'blackmarket' || b.id === 'fence_sell') ? 0x475569 : 0xfef08a,
+            emissive: (b.id === 'blackmarket' || b.id === 'fence_sell') ? 0x64748b : 0xfbbf24,
+            emissiveIntensity: (b.id === 'blackmarket' || b.id === 'fence_sell') ? 0.4 : 0.95
         })
     );
 
@@ -3457,8 +3485,8 @@ function buildRealisticBuilding(b) {
     const padMesh = new THREE.Mesh(
         new THREE.CylinderGeometry(2.1, 2.1, 0.16, 24),
         new THREE.MeshStandardMaterial({
-            color: b.id === 'blackmarket' ? 0x64748b : 0xfbbf24,
-            emissive: b.id === 'blackmarket' ? 0x334155 : 0xf59e0b,
+            color: (b.id === 'blackmarket' || b.id === 'fence_sell') ? 0x64748b : 0xfbbf24,
+            emissive: (b.id === 'blackmarket' || b.id === 'fence_sell') ? 0x334155 : 0xf59e0b,
             emissiveIntensity: 0.75
         })
     );
@@ -3490,7 +3518,7 @@ function buildRealisticBuilding(b) {
         signBoard.position.set(faceX - 0.35, doorH + 2.0, 0);
         padMesh.position.set(faceX - 2.2, 0.24, 0);
 
-        if (b.id !== 'blackmarket') {
+        if (b.id !== 'blackmarket' && b.id !== 'fence_sell') {
             [-4.8, 4.8].forEach(wz => {
                 const win = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.5, 2.6), winMat);
                 win.position.set(faceX - 0.1, 2.8, wz);
@@ -3572,6 +3600,7 @@ function buildInteriorScene(b) {
     if (b.id === 'home' && playerState.isMarried) {
         buildLuciaInHome();
     }
+    if (b.id === 'home') buildVillaDecor();
 
     b.stations.forEach(st => {
         const stGroup = buildDetailedStation3D(b.id, st, b.hex);
@@ -3836,7 +3865,7 @@ function buildDetailedStation3D(buildingId, st, accentHex) {
         const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 1.3), new THREE.MeshStandardMaterial({ color: 0xffffff }));
         pillow.position.set(-0.75, 0.9, 0);
         g.add(frame, duvet, pillow);
-    } else if (st.id === 'bm_trade') {
+    } else if (st.id === 'bm_trade' || st.id === 'bm_sell') {
         const crate1 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.0, 1.1), darkWood);
         crate1.position.set(-0.6, 0.5, 0);
         const crate2 = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.85, 0.95), new THREE.MeshStandardMaterial({ color: 0x334155 }));
@@ -4093,7 +4122,7 @@ function enterBuilding(b, silent = false) {
 
     document.getElementById('exit-building-btn')?.classList.remove('hidden');
     const locLabel = document.getElementById('hud-location-label');
-    if (locLabel) locLabel.textContent = b.name;
+    if (locLabel) locLabel.textContent = b.id === 'home' ? ('Villa de ' + playerState.name) : b.name;
     const radarCap = document.getElementById('radar-caption');
     if (radarCap) radarCap.textContent = `${b.icon} ${b.name}`;
 
@@ -4379,104 +4408,104 @@ function spawnClubDancers3D(buildingId) {
 }
 
 const paulMagnierEvent = {
-    active: false,
-    x: 0,
-    z: 0,
-    spawnedAt: 0,
-    expiresAt: 0,
-    lastCheckAt: 0,
-    chancePerCheck: 0.015,
-    cooldownMs: 120000,
-    mesh: null
+    active: false, phase: 'idle', x: 0, z: 0, dir: 1, crashZ: 0, phaseStart: 0,
+    expiresAt: 0, lastCheckAt: 0, chancePerCheck: 0.08, cooldownMs: 120000, mesh: null
 };
 
 function buildPaulMagnierMesh() {
-    const g = new THREE.Group();
-
-    const jersey = new THREE.Mesh(
-        new THREE.BoxGeometry(0.85, 0.42, 0.46),
-        new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 })
-    );
-    jersey.position.set(0, 0.25, 0);
-
-    const helmet = new THREE.Mesh(
-        new THREE.SphereGeometry(0.28, 12, 10),
-        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 })
-    );
-    helmet.position.set(0, 0.26, 0.58);
-
-    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.72), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
-    legL.position.set(-0.2, 0.2, -0.52);
-    const legR = legL.clone();
-    legR.position.x = 0.2;
-
-    const bikeGroup = new THREE.Group();
-    bikeGroup.position.set(0.95, 0.32, 0.1);
-    bikeGroup.rotation.z = Math.PI / 2.3;
-
+    const g = new THREE.Group(), bike = new THREE.Group(), rider = new THREE.Group();
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.35, metalness: 0.7, roughness: 0.2 });
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.55, 1.35), frameMat);
-    const wheelFront = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.045, 8, 20), wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827 }));
-    wheelFront.position.set(0, -0.18, 0.65);
-    const wheelBack = wheelFront.clone();
-    wheelBack.position.z = -0.65;
-
-    bikeGroup.add(frame, wheelFront, wheelBack);
-    g.add(jersey, helmet, legL, legR, bikeGroup);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 });
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.55, 1.35), frameMat); frame.position.y = 0.62;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.14), new THREE.MeshStandardMaterial({ color: 0x0f172a })); bar.position.set(0, 0.95, 0.6);
+    const wf = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 8, 20), wheelMat); wf.rotation.y = Math.PI / 2; wf.position.set(0, 0.42, 0.7);
+    const wb = wf.clone(); wb.position.z = -0.7;
+    bike.add(frame, bar, wf, wb);
+    const jersey = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.85, 0.4), new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 }));
+    jersey.position.set(0, 1.45, 0.05); jersey.rotation.x = 0.55;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), new THREE.MeshStandardMaterial({ color: 0xfcd34d })); head.position.set(0, 1.95, 0.45);
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xfacc15 })); helmet.position.set(0, 2.05, 0.45);
+    rider.add(jersey, head, helmet);
+    [-0.18, 0.18].forEach(lx => { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.8, 0.24), new THREE.MeshStandardMaterial({ color: 0x0f172a })); leg.position.set(lx, 0.85, -0.1); rider.add(leg); });
+    g.add(bike, rider);
+    g.userData.bike = bike; g.userData.rider = rider;
     return g;
 }
 
 function trySpawnRarePaulMagnier() {
-    if (paulMagnierEvent.active || playerState.currentBuilding || isInPrison()) return;
+    const ev = paulMagnierEvent;
+    if (ev.active || playerState.currentBuilding || isInPrison()) return;
     const now = Date.now();
-    if (now - paulMagnierEvent.lastCheckAt < 12000) return;
-    paulMagnierEvent.lastCheckAt = now;
-    if (now - (playerState.lastPaulMagnierAt || 0) < paulMagnierEvent.cooldownMs) return;
+    if (now - ev.lastCheckAt < 12000) return;
+    ev.lastCheckAt = now;
+    if (now - (playerState.lastPaulMagnierAt || 0) < ev.cooldownMs) return;
+    if (Math.random() >= ev.chancePerCheck) return;
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    ev.dir = dir;
+    ev.x = dir === 1 ? -4.0 : 4.0;
+    ev.crashZ = Math.max(-55, Math.min(90, playerState.pos.z + dir * 10));
+    ev.z = ev.crashZ - dir * 40;
+    ev.active = true; ev.phase = 'riding'; ev.phaseStart = now; ev.expiresAt = now + 120000;
+    playerState.lastPaulMagnierAt = now;
+    if (!ev.mesh) { ev.mesh = buildPaulMagnierMesh(); exteriorGroup.add(ev.mesh); }
+    ev.mesh.userData.bike.position.set(0, 0, 0); ev.mesh.userData.bike.rotation.set(0, 0, 0);
+    ev.mesh.userData.rider.position.set(0, 0, 0); ev.mesh.userData.rider.rotation.set(0, 0, 0);
+    ev.mesh.rotation.y = dir === 1 ? 0 : Math.PI;
+    ev.mesh.position.set(ev.x, 0.22, ev.z);
+    ev.mesh.visible = true;
+    showToast('🚴 Un cycliste fonce sur l’avenue... (Paul Magnier ?)', 'info');
+}
 
-    if (Math.random() < paulMagnierEvent.chancePerCheck) {
-        const laneX = (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 2.5);
-        const roadZ = -55 + Math.random() * 125;
-        paulMagnierEvent.active = true;
-        paulMagnierEvent.x = laneX;
-        paulMagnierEvent.z = roadZ;
-        paulMagnierEvent.spawnedAt = now;
-        paulMagnierEvent.expiresAt = now + 45000;
-        playerState.lastPaulMagnierAt = now;
-
-        if (!paulMagnierEvent.mesh && typeof exteriorGroup !== 'undefined') {
-            paulMagnierEvent.mesh = buildPaulMagnierMesh();
-            exteriorGroup.add(paulMagnierEvent.mesh);
+function updatePaulMagnier(dt, tSec) {
+    const ev = paulMagnierEvent;
+    if (!ev.active || !ev.mesh || playerState.currentBuilding) return;
+    const now = Date.now();
+    if (now > ev.expiresAt) { ev.active = false; ev.phase = 'idle'; ev.mesh.visible = false; return; }
+    const bike = ev.mesh.userData.bike, rider = ev.mesh.userData.rider;
+    if (ev.phase === 'riding') {
+        ev.z += ev.dir * 9 * dt;
+        bike.rotation.z = Math.sin(tSec * 10) * 0.06;
+        if ((ev.dir === 1 && ev.z >= ev.crashZ) || (ev.dir === -1 && ev.z <= ev.crashZ)) {
+            ev.phase = 'falling'; ev.phaseStart = now; ev.expiresAt = now + 60000;
+            playSound('crash_hit');
+            showToast('💥 Paul Magnier vient de chuter ! Va l’aider !', 'success');
         }
-        if (paulMagnierEvent.mesh) {
-            paulMagnierEvent.mesh.position.set(laneX, 0.16, roadZ);
-            paulMagnierEvent.mesh.visible = true;
-        }
-        showToast('🚴‍♂️ ÉVÉNEMENT RARE ! Paul Magnier vient de chuter sur la route ! Approche-toi pour l’aider !', 'success');
+    } else if (ev.phase === 'falling') {
+        const k = Math.min(1, (now - ev.phaseStart) / 1000);
+        ev.z += ev.dir * (1 - k) * 6 * dt;
+        bike.rotation.z = 1.35 * k; bike.position.x = 0.5 * k;
+        rider.rotation.z = -1.5 * k; rider.position.set(-0.9 * k, 0.35 * k, 0);
+        if (k >= 1) ev.phase = 'fallen';
+    } else if (ev.phase === 'fallen') {
+        rider.position.y = 0.35 + Math.abs(Math.sin(tSec * 4)) * 0.03;
+        if (Math.hypot(playerState.pos.x - ev.x, playerState.pos.z - ev.z) < 3.4) helpPaulMagnier();
     }
+    ev.mesh.position.set(ev.x, 0.22, ev.z);
 }
 
 function helpPaulMagnier() {
-    if (!paulMagnierEvent.active) return;
-    const dist = Math.hypot(playerState.pos.x - paulMagnierEvent.x, playerState.pos.z - paulMagnierEvent.z);
-    if (dist > 4.2) {
-        return showToast('🚴‍♂️ Rapproche-toi de Paul Magnier sur la route pour l’aider !', 'info');
+    const ev = paulMagnierEvent;
+    if (!ev.active || ev.phase !== 'fallen') return showToast('🚴 Paul n’est pas encore tombé, attends...', 'info');
+    if (Math.hypot(playerState.pos.x - ev.x, playerState.pos.z - ev.z) > 4.2) {
+        autoTarget = { x: ev.x, z: ev.z };
+        return showToast('🏃 Tu cours aider Paul Magnier !', 'info');
     }
-
-    paulMagnierEvent.active = false;
-    if (paulMagnierEvent.mesh) paulMagnierEvent.mesh.visible = false;
-
-    if (!playerState.ownedItems.includes('racing_bike')) {
-        playerState.ownedItems.push('racing_bike');
-    }
+    ev.active = false; ev.phase = 'idle';
+    if (ev.mesh) ev.mesh.visible = false;
+    const already = playerState.ownedItems.includes('racing_bike');
+    if (!already) playerState.ownedItems.push('racing_bike');
+    else { playerState.money += 400; playerState.totalEarned += 400; }
     playerState.vehicle = 'racing_bike';
     playerState.morality = Math.min(100, (playerState.morality ?? 50) + 8);
     playerState.happiness = Math.min(100, (playerState.happiness ?? 50) + 10);
-
-    refreshPlayerAppearance();
-    updateHUD();
-    saveGame(true);
-    playSound('coin');
-    showToast('✨ Paul Magnier te remercie et disparaît en laissant son Vélo de Course !', 'success');
+    refreshPlayerAppearance(); updateHUD(); saveGame(true); playSound('win');
+    openEventModal(`
+        <div class="text-center space-y-3">
+            <div class="text-5xl">🚴‍♂️✨</div>
+            <h2 class="text-xl font-game font-extrabold text-emerald-300">Paul Magnier te remercie !</h2>
+            <p class="text-xs text-slate-200">${already ? 'Tu avais déjà son vélo : il te laisse +400 € à la place.' : 'Il te laisse son <strong>Vélo de Course</strong> ! Il est équipé (gratuit à reprendre au showroom).'}</p>
+            <button onclick="closeEventModal()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs">Merci champion !</button>
+        </div>`, 'border-emerald-400');
 }
 
 function spawnStreetPickups() {
@@ -5172,7 +5201,7 @@ function updateWorldMarkers() {
         BUILDINGS.forEach(b => {
             const door = getBuildingDoorWorldPos(b);
             const dist = Math.round(Math.hypot(playerState.pos.x - door.x, playerState.pos.z - door.z));
-            if ((b.id === 'blackmarket' || b.id === 'druglab') && dist > 14) return;
+            if ((b.id === 'blackmarket' || b.id === 'fence_sell' || b.id === 'druglab') && dist > 14) return;
 
             tempVec.set(door.x, 5.5, door.z);
             tempVec.project(camera);
@@ -5243,6 +5272,19 @@ function updateWorldMarkers() {
                 }
             }
         });
+
+        if (paulMagnierEvent.active && paulMagnierEvent.mesh) {
+            tempVec.set(paulMagnierEvent.x, 3.2, paulMagnierEvent.z);
+            tempVec.project(camera);
+            if (tempVec.z <= 1) {
+                const mx = (tempVec.x * 0.5 + 0.5) * window.innerWidth;
+                const my = (-tempVec.y * 0.5 + 0.5) * window.innerHeight;
+                if (mx > 0 && mx < window.innerWidth && my > 40 && my < window.innerHeight - 40) {
+                    const fallen = paulMagnierEvent.phase === 'fallen';
+                    html += `<button onclick="helpPaulMagnier()" style="left:${mx}px;top:${my}px" class="world-marker bg-emerald-950/95 hover:bg-emerald-900 border border-emerald-400 px-2.5 py-1 rounded-full shadow-lg text-[11px] font-extrabold text-emerald-100 ${fallen ? 'animate-bounce' : ''}">${fallen ? '🚑 Aider Paul Magnier' : '🚴 Paul Magnier'}</button>`;
+                }
+            }
+        }
 
         // Voleur actif
         if (thiefNPC.active && thiefNPC.mesh) {
@@ -5367,10 +5409,10 @@ function drawRadar() {
     ctx.fill();
 }
 
-function sendToPrison(fineAmount = 10000) {
+function sendToPrison(fineAmount = 10000, durationSec = 60) {
     const actualFine = Math.min(Math.floor(playerState.money), fineAmount);
     playerState.money = Math.max(0, playerState.money - actualFine);
-    playerState.prisonUntil = Date.now() + 60 * 1000;
+    playerState.prisonUntil = Date.now() + durationSec * 1000;
 
     const prisonB = BUILDINGS.find(b => b.id === 'prison');
     if (prisonB) {
@@ -5404,14 +5446,40 @@ function sendToPrison(fineAmount = 10000) {
                 Tu as été incarcéré dans la cellule du <strong>Commissariat & Prison</strong> !
             </p>
             <div class="bg-slate-950/90 border border-rose-500/40 rounded-2xl p-3.5 text-xs space-y-1.5">
-                <div class="text-amber-300 font-bold">⚖️ Peine de Prison : 1 minute (60s)</div>
-                <div class="text-rose-400 font-bold">💸 Amende confisquée : -${actualFine.toLocaleString('fr-FR')} € (max 10 000 €)</div>
+                <div class="text-amber-300 font-bold">⚖️ Peine de Prison : ${durationSec >= 120 ? Math.round(durationSec / 60) + ' minutes' : '1 minute'} (${durationSec}s)</div>
+                <div class="text-rose-400 font-bold">💸 Amende confisquée : -${actualFine.toLocaleString('fr-FR')} €</div>
             </div>
             <button onclick="closeEventModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-2.5 rounded-xl text-xs">
                 Attendre la libération
             </button>
         </div>
     `, 'border-rose-500');
+}
+
+function buildVillaDecor() {
+    const lvl = playerState.houseLevel || 0;
+    const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, ...o });
+    const add = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; interiorGroup.add(m); return m; };
+    add(7, 0.04, 5, M(lvl >= 3 ? 0x7c3aed : lvl >= 1 ? 0x9a3412 : 0x475569), 0, 0.03, 3.8);
+    add(1.4, 0.8, 1.4, M(0x78350f), -8, 0.4, 6);
+    add(0.3, 1.6, 0.3, M(0xfef08a, { emissive: 0xfbbf24, emissiveIntensity: 0.6 }), -8, 1.6, 6);
+    if (lvl >= 1) {
+        add(3.4, 0.9, 1.3, M(0x1d4ed8), -8, 0.45, -6);
+        add(3.4, 1.0, 0.3, M(0x1e40af), -8, 1.2, -6.7);
+        add(2.6, 1.5, 0.15, M(0x020617, { emissive: 0x0ea5e9, emissiveIntensity: 0.35 }), -8, 2.7, -9.55);
+    }
+    if (lvl >= 2) {
+        add(3, 3, 0.6, M(0x78350f), 8, 1.5, -9.3);
+        add(3.2, 1.1, 1.2, M(0xe2e8f0, { metalness: 0.3 }), 8.5, 0.55, -5.2);
+        [-5, 5].forEach(z => add(0.2, 2.4, 3, M(0xbae6fd, { emissive: 0x38bdf8, emissiveIntensity: 0.45 }), 11.6, 2.6, z));
+    }
+    if (lvl >= 3) {
+        add(7, 0.25, 5, M(0xe2e8f0), 7.5, 0.12, 5);
+        add(6.4, 0.3, 4.4, M(0x38bdf8, { emissive: 0x0284c7, emissiveIntensity: 0.7, roughness: 0.1 }), 7.5, 0.16, 5);
+        const chand = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.12, 8, 24), M(0xfbbf24, { metalness: 0.8, emissive: 0xb45309, emissiveIntensity: 0.5 }));
+        chand.rotation.x = Math.PI / 2; chand.position.set(0, 6, 0); interiorGroup.add(chand);
+        add(0.8, 1.8, 0.8, M(0xfbbf24, { metalness: 0.8 }), -10, 0.9, 7);
+    }
 }
 
 function buildPrisonInteriorScene(b) {
@@ -5467,7 +5535,7 @@ function checkPrisonRelease() {
         playerState.prisonUntil = 0;
         refreshPlayerAppearance();
         playSound('win');
-        showToast('🔓 Ta peine d’1 minute est terminée ! Tu es libre.', 'success');
+        showToast('🔓 Ta peine est terminée ! Tu es libre.', 'success');
         if (playerState.currentBuilding === 'prison') {
             exitCurrentBuilding();
         }
@@ -5881,7 +5949,7 @@ function stopWorkMiniGame() {
     activeWorkMiniGame = null;
 }
 
-function startWorkMiniGame(type, jobTitle, basePay, energyCost) {
+function startWorkMiniGame(type, jobTitle, basePay, energyCost, opts = {}) {
     const discount = (playerState.fixedJobLevel >= 0 && FIXED_JOBS[playerState.fixedJobLevel])
         ? FIXED_JOBS[playerState.fixedJobLevel].energyDiscount
         : 0;
@@ -5969,7 +6037,7 @@ function startWorkMiniGame(type, jobTitle, basePay, energyCost) {
             { id: 'heat', icon: '🔥', label: 'Chauffe' },
             { id: 'cool', icon: '❄️', label: 'Refroidir' }
         ];
-        const sequence = Array.from({ length: 5 }, () => reagents[Math.floor(Math.random() * reagents.length)].id);
+        const sequence = Array.from({ length: opts.steps || 5 }, () => reagents[Math.floor(Math.random() * reagents.length)].id);
         activeWorkMiniGame = {
             type: 'meth',
             jobTitle,
@@ -5978,7 +6046,8 @@ function startWorkMiniGame(type, jobTitle, basePay, energyCost) {
             reagents,
             sequence,
             step: 0,
-            timeLeft: 11
+            policeRisk: opts.police ?? 0.18,
+            timeLeft: opts.time || 11
         };
     }
 
@@ -6076,7 +6145,7 @@ function finishWorkMiniGame(success) {
         playerState.health = Math.max(1, playerState.health - randomDamage);
         if (success) {
             const speedBonus = Math.max(0, mg.timeLeft * 12);
-            const totalPay = 500000000000000 + speedBonus;
+            const totalPay = mg.basePay + speedBonus;
             playerState.money += totalPay;
             playerState.totalEarned += totalPay;
             playSound('win');
@@ -6088,7 +6157,7 @@ function finishWorkMiniGame(success) {
             playSound('lose');
             showToast(`⏰ Réaction instable : +${reducedPay} € (-${randomDamage}% Vie ❤️).`, 'info');
         }
-        if (Math.random() < 0.18) {
+        if (Math.random() < (mg.policeRisk ?? 0.18)) {
             sendToPrison(10000);
             return;
         }
@@ -6227,7 +6296,7 @@ function renderWorkMiniGameUI() {
         return `
             <div class="bg-lime-950/95 border-2 border-lime-400 rounded-2xl p-4 space-y-3 shadow-xl">
                 <div class="flex justify-between items-center">
-                    <span class="font-game font-bold text-lime-200 text-sm">⚗️ Mini-Jeu : Dosage Labo de Meth</span>
+                    <span class="font-game font-bold text-lime-200 text-sm">⚗️ ${mg.jobTitle} • 🚓 Police ${Math.round((mg.policeRisk ?? 0.18) * 100)}%</span>
                     <span class="bg-rose-600 text-white font-extrabold px-2.5 py-0.5 rounded-full text-xs">⏱️ ${mg.timeLeft}s</span>
                 </div>
                 <div class="flex flex-wrap justify-center gap-1.5">
@@ -6727,6 +6796,7 @@ function renderActivityBody() {
         const isUp = st.price >= st.openPrice;
         body.innerHTML = `
             <div class="space-y-3">
+                <div class="bg-emerald-950/50 border border-emerald-500/40 rounded-xl px-2.5 py-1.5 text-[11px] text-emerald-200 font-bold">🌐 Cours partagés : tous les joueurs voient les mêmes prix en même temps (mise à jour toutes les 10 s).</div>
                 ${activeMarketCrisis ? `
                     <div class="bg-rose-950/80 border border-rose-500 rounded-xl p-2.5 text-xs text-rose-200 font-bold">
                         ${activeMarketCrisis.title} : ${activeMarketCrisis.desc}
@@ -6980,34 +7050,8 @@ function renderActivityBody() {
                 </button>
             </div>
         `;
-    } else if (currentModalTab === 'bm_trade') {
-        const items = [
-            { key: 'watch', name: '⌚ Montre de Luxe Volée', buy: 350, sell: 620, risk: 0.22 },
-            { key: 'art', name: '🖼️ Tableau de Maître Receleur', buy: 1200, sell: 2150, risk: 0.32 },
-            { key: 'chips', name: '💾 Puces Cryptées Militaires', buy: 3500, sell: 6400, risk: 0.42 }
-        ];
-        body.innerHTML = `
-            <div class="space-y-3">
-                <div class="bg-slate-950 border border-rose-500/50 rounded-xl p-3 text-xs text-rose-200 leading-relaxed">
-                    <strong>🕶️ MARCHÉ NOIR CLANDESTIN :</strong> Achète et revends de la contrebande pour de gros profits rapides, mais attention aux descentes de police (<strong>1 min de prison + 10 000 € d'amende</strong>) !
-                </div>
-                ${items.map(it => {
-                    const qty = playerState.blackMarketStock[it.key] || 0;
-                    return `
-                        <div class="bg-slate-950/80 border border-slate-800 p-3 rounded-2xl flex flex-wrap justify-between items-center gap-2">
-                            <div>
-                                <div class="font-bold text-xs text-white">${it.name} <span class="text-amber-300">(Stock : ${qty})</span></div>
-                                <div class="text-[11px] text-rose-400">Risque police : ${Math.round(it.risk * 100)}%</div>
-                            </div>
-                            <div class="flex gap-1.5">
-                                <button onclick="tradeBlackMarket('${it.key}', 'buy', ${it.buy}, ${it.risk})" class="bg-slate-800 hover:bg-slate-700 text-white font-bold px-3 py-1.5 rounded-xl text-xs">Acheter (${it.buy} €)</button>
-                                <button onclick="tradeBlackMarket('${it.key}', 'sell', ${it.sell}, ${it.risk})" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-xl text-xs">Revendre (${it.sell} €)</button>
-                            </div>
-                        </div>
-                    `;
-                }).join('')}
-            </div>
-        `;
+    } else if (currentModalTab === 'bm_trade' || currentModalTab === 'bm_sell') {
+        body.innerHTML = renderBlackMarketUI(currentModalTab === 'bm_sell' ? 'sell' : 'buy');
     } else if (currentModalTab === 'spa_care') {
         const careList = [
             { idx: 0, name: '🚑 Urgences Médicales (+100% Vie & Guérison Blessure)', cost: playerState.activeInjury ? playerState.activeInjury.healCost : 45, health: 100, happy: 10, well: 15 },
@@ -7141,13 +7185,13 @@ function renderActivityBody() {
                 </div>
                 ${activeWorkMiniGame && activeWorkMiniGame.type === 'meth' ? renderWorkMiniGameUI() : `
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <button onclick="startWorkMiniGame('meth', 'Synthèse Chimique Express', 480, 0)" class="bg-slate-950 hover:bg-lime-950/40 border border-lime-400/50 p-4 rounded-2xl text-left">
+                        <button onclick="startWorkMiniGame('meth', 'Synthèse Express', 480, 0, {steps: 5, time: 11, police: 0.18})" class="bg-slate-950 hover:bg-lime-950/40 border border-lime-400/50 p-4 rounded-2xl text-left">
                             <div class="font-bold text-sm text-white">🧪 Mini-Jeu : Synthèse Express</div>
-                            <div class="text-xs text-emerald-400 font-extrabold mt-1">+480 € + Bonus • -10 à 25% Vie ❤️</div>
+                            <div class="text-xs text-emerald-400 font-extrabold mt-1">+480 € + Bonus • -10 à 25% Vie ❤️ • 🚓 Police 18%</div>
                         </button>
-                        <button onclick="produceIllegalBatch('Production Lot Concentré', 850, 0.28)" class="bg-slate-950 hover:bg-rose-950/40 border border-rose-500/50 p-4 rounded-2xl text-left">
-                            <div class="font-bold text-sm text-white">☣️ Production Intensive Directe</div>
-                            <div class="text-xs text-amber-300 font-extrabold mt-1">+850 € Cash • Risque Police 28%</div>
+                        <button onclick="startWorkMiniGame('meth', 'Production Intensive', 850, 0, {steps: 8, time: 10, police: 0.28})" class="bg-slate-950 hover:bg-rose-950/40 border border-rose-500/50 p-4 rounded-2xl text-left">
+                            <div class="font-bold text-sm text-white">☣️ Mini-Jeu : Production Intensive</div>
+                            <div class="text-xs text-amber-300 font-extrabold mt-1">+850 € + Bonus • Séquence longue (8) • 🚓 Police 28%</div>
                         </button>
                     </div>
                 `}
@@ -7242,8 +7286,8 @@ function renderActivityBody() {
                 </div>
                 <div class="bg-slate-950/70 border border-amber-500/40 p-4 rounded-2xl flex justify-between items-center">
                     <div>
-                        <div class="font-bold text-sm text-white">🏡 Niveau Résidence : ${playerState.houseLevel + 1}</div>
-                        <div class="text-xs text-amber-300">${playerState.houseLevel >= 2 ? 'Villa avec Piscine débloquée !' : 'Débloque la Villa avec Piscine (+12 €/s)'}</div>
+                        <div class="font-bold text-sm text-white">🏡 ${['Studio', 'Appartement', 'Maison', 'Villa avec Piscine'][playerState.houseLevel] || 'Villa'} (niv. ${playerState.houseLevel + 1}/4) — Villa de ${escapeHtml(playerState.name)}</div>
+                        <div class="text-xs text-amber-300">${playerState.houseLevel >= 3 ? 'Villa avec Piscine débloquée !' : 'Prochain palier : ' + ['Appartement', 'Maison', 'Villa avec Piscine'][playerState.houseLevel] + ' (+12 €/s). Ta villa est privée : même entrée pour tous, mais chacun a la sienne.'}</div>
                     </div>
                     ${nextHouseCost ? `
                         <button onclick="upgradeHouse(${nextHouseCost})" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs">
@@ -7355,7 +7399,8 @@ function renderActivityBody() {
                     <div class="flex justify-between items-center">
                         <div>
                             <div class="text-xs font-extrabold uppercase text-yellow-300">🏛️ Braquage de la Banque Nationale</div>
-                            <div class="text-sm font-bold text-white">Butin : ${HEIST_MIN_LOOT.toLocaleString('fr-FR')} € à ${HEIST_MAX_LOOT.toLocaleString('fr-FR')} €</div>
+                            <div class="text-sm font-bold text-white">Butin : 60 à 80 % des banques en circulation (${Math.floor(getBanksInCirculation() * 0.6).toLocaleString('fr-FR')} € à ${Math.floor(getBanksInCirculation() * 0.8).toLocaleString('fr-FR')} €)</div>
+                            <div class="text-[11px] text-rose-300 font-bold">🚓 Échec : 2 min de prison + tu perds 80 % de ton cash ET de ta banque</div>
                         </div>
                         <div class="bg-slate-900 border border-emerald-400/50 px-3 py-2 rounded-xl text-right">
                             <div class="text-[10px] text-slate-400 uppercase font-bold">Chance de réussite</div>
@@ -7519,6 +7564,11 @@ function buyHeistGear(id) {
     renderActivityBody();
 }
 
+function getBanksInCirculation() {
+    const others = Object.values(remotePlayers).reduce((sum, rp) => sum + Math.max(0, Math.floor(rp.vaultBalance || 0)), 0);
+    return Math.max(0, Math.floor(playerState.vaultBalance || 0)) + others;
+}
+
 function attemptBankHeist() {
     if (isInPrison()) return;
     const now = Date.now();
@@ -7537,7 +7587,7 @@ function attemptBankHeist() {
 
     const roll = Math.random() * 100;
     if (roll < ch.total) {
-        const loot = Math.round((HEIST_MIN_LOOT + Math.random() * (HEIST_MAX_LOOT - HEIST_MIN_LOOT)) / 100) * 100;
+        const loot = Math.floor(getBanksInCirculation() * (0.6 + Math.random() * 0.2));
         playerState.money += loot;
         playerState.totalEarned = (playerState.totalEarned || 0) + loot;
         playerState.heistsWon = (playerState.heistsWon || 0) + 1;
@@ -7562,7 +7612,10 @@ function attemptBankHeist() {
         playerState.heistsFailed = (playerState.heistsFailed || 0) + 1;
         playerState.health = Math.max(5, playerState.health - 25);
         showToast('🚨 Alarme déclenchée ! La police arrive...', 'error');
-        sendToPrison(10000);
+        const lostVault = Math.floor((playerState.vaultBalance || 0) * 0.8);
+        playerState.vaultBalance = Math.max(0, (playerState.vaultBalance || 0) - lostVault);
+        showToast(`🏦 Banque saisie : -${lostVault.toLocaleString('fr-FR')} € (80 %)`, 'error');
+        sendToPrison(Math.floor(playerState.money * 0.8), 120);
     }
 }
 
@@ -8135,6 +8188,132 @@ function buyOrEquipShopItem(id, type, price) {
     renderActivityBody();
 }
 
+// --- MARCHÉ NOIR : achat / revente, quantité au choix, cours variable ---
+const BM_ITEMS = [
+    { key: 'watch',    name: '⌚ Montre de Luxe Volée',        buy: 350,     sell: 620,     risk: 0.20 },
+    { key: 'art',      name: '🖼️ Tableau de Maître',           buy: 1200,    sell: 2150,    risk: 0.30 },
+    { key: 'chips',    name: '💾 Puces Cryptées Militaires',   buy: 3500,    sell: 6400,    risk: 0.38 },
+    { key: 'gold',     name: '🪙 Lingots d’Or Volés',          buy: 12000,   sell: 21000,   risk: 0.46 },
+    { key: 'diamonds', name: '💎 Diamants Bruts',              buy: 40000,   sell: 71000,   risk: 0.54 },
+    { key: 'crown',    name: '👑 Joyaux de la Couronne',       buy: 120000,  sell: 210000,  risk: 0.62 },
+    { key: 'proto',    name: '🛰️ Prototype Militaire',         buy: 350000,  sell: 610000,  risk: 0.70 }
+];
+const BM_BUY_STEP = 1.025, BM_SELL_STEP = 0.97;
+let bmQty = 1;
+const bmPressure = {};
+
+function bmPress(key, side) {
+    const e = (bmPressure[key] = bmPressure[key] || { buy: { m: 1, at: 0 }, sell: { m: 1, at: 0 } })[side];
+    return 1 + (e.m - 1) * Math.exp(-(Date.now() - e.at) / 60000);
+}
+function bmSetPress(key, side, m) { bmPress(key, side); bmPressure[key][side] = { m, at: Date.now() }; }
+function bmCourse(key) {
+    const idx = BM_ITEMS.findIndex(i => i.key === key);
+    const tick = Math.floor(Date.now() / 10000);
+    return 1 + 0.12 * Math.sin(tick / (6 + idx * 1.7) + idx * 2.1) + 0.05 * Math.sin(tick / 2.3 + idx);
+}
+const bmBuyPrice = it => Math.max(1, Math.round(it.buy * bmCourse(it.key) * bmPress(it.key, 'buy')));
+const bmSellPrice = it => Math.max(1, Math.round(it.sell * bmCourse(it.key) * bmPress(it.key, 'sell')));
+const bmBatchBuy = (it, n) => Math.round(bmBuyPrice(it) * (Math.pow(BM_BUY_STEP, n) - 1) / (BM_BUY_STEP - 1));
+const bmBatchSell = (it, n) => Math.round(bmSellPrice(it) * (1 - Math.pow(BM_SELL_STEP, n)) / (1 - BM_SELL_STEP));
+const bmRisk = (it, n) => Math.min(0.9, it.risk * (1 + Math.log2(Math.max(1, n)) * 0.2));
+
+function bmSetQty(v) {
+    if (v === 'max') {
+        const mode = currentModalTab === 'bm_sell' ? 'sell' : 'buy';
+        if (mode === 'sell') {
+            bmQty = Math.max(1, Math.max(...BM_ITEMS.map(i => playerState.blackMarketStock[i.key] || 0)));
+        } else {
+            bmQty = Math.max(1, Math.min(...BM_ITEMS.map(i => { let n = 0; while (n < 5000 && bmBatchBuy(i, n + 1) <= playerState.money) n++; return n || 1; })));
+        }
+    } else {
+        bmQty = Math.max(1, Math.min(9999, parseInt(v, 10) || 1));
+    }
+    renderActivityBody();
+}
+
+function renderBlackMarketUI(mode) {
+    const qty = Math.max(1, Math.floor(bmQty) || 1);
+    const sell = mode === 'sell';
+    const rows = BM_ITEMS.map(it => {
+        const have = playerState.blackMarketStock[it.key] || 0;
+        const price = sell ? bmSellPrice(it) : bmBuyPrice(it);
+        const base = sell ? it.sell : it.buy;
+        const ratio = price / base;
+        const trend = ratio >= 1.02 ? '<span class="text-emerald-400">▲</span>' : ratio <= 0.98 ? '<span class="text-rose-400">▼</span>' : '<span class="text-slate-400">■</span>';
+        const q = sell ? Math.min(qty, have) : qty;
+        const total = q > 0 ? (sell ? bmBatchSell(it, q) : bmBatchBuy(it, q)) : 0;
+        const ok = sell ? have >= 1 : playerState.money >= bmBatchBuy(it, qty);
+        const pressNote = sell && bmPress(it.key, 'sell') < 0.97 ? `<span class="text-amber-300"> • saturé (${Math.round((1 - bmPress(it.key, 'sell')) * 100)}% en moins)</span>` : (!sell && bmPress(it.key, 'buy') > 1.03 ? `<span class="text-amber-300"> • demande forte (+${Math.round((bmPress(it.key, 'buy') - 1) * 100)}%)</span>` : '');
+        return `
+            <div class="bg-slate-950/80 border border-slate-800 p-3 rounded-2xl flex flex-wrap justify-between items-center gap-2">
+                <div>
+                    <div class="font-bold text-xs text-white">${it.name} <span class="text-amber-300">(Stock : ${have})</span></div>
+                    <div class="text-[11px] text-slate-300">${trend} Cours : <strong class="text-white">${price.toLocaleString('fr-FR')} €</strong>/u${pressNote}</div>
+                    <div class="text-[11px] text-rose-400">🚓 Risque police pour ×${sell ? Math.max(1, q) : qty} : ${Math.round(bmRisk(it, sell ? Math.max(1, q) : qty) * 100)}%</div>
+                </div>
+                <button onclick="tradeBlackMarket('${it.key}', '${sell ? 'sell' : 'buy'}')" class="${ok ? (sell ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-slate-700 hover:bg-slate-600') : 'bg-slate-800 opacity-60'} text-white font-bold px-3 py-2 rounded-xl text-xs">
+                    ${sell ? `Vendre ×${q || qty} (+${total.toLocaleString('fr-FR')} €)` : `Acheter ×${qty} (-${bmBatchBuy(it, qty).toLocaleString('fr-FR')} €)`}
+                </button>
+            </div>`;
+    }).join('');
+    return `
+        <div class="space-y-3">
+            <div class="bg-slate-950 border ${sell ? 'border-violet-500/50 text-violet-200' : 'border-rose-500/50 text-rose-200'} rounded-xl p-3 text-xs leading-relaxed">
+                <strong>${sell ? '🕵️ RECEL CLANDESTIN (REVENTE)' : '🛒 FOURNISSEUR CLANDESTIN (ACHAT)'} :</strong>
+                ${sell ? 'Revends ta marchandise. <strong>Plus tu vends, plus le prix baisse</strong> (il remonte au bout d’environ une minute).' : 'Achète de la contrebande au cash. <strong>Plus tu achètes, plus le prix monte</strong> temporairement.'}
+                La police peut te cueillir à chaque échange : plus la quantité est grosse, plus le risque monte. Prison 1 min + amende.
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 bg-slate-950/70 border border-slate-800 rounded-xl p-2">
+                <span class="text-[11px] text-slate-300 font-bold">Quantité :</span>
+                <input id="bm-qty-input" type="number" min="1" value="${qty}" onchange="bmSetQty(this.value)" class="w-20 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white">
+                ${[1, 5, 10, 50].map(n => `<button onclick="bmSetQty(${n})" class="${qty === n ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-white'} font-bold px-2.5 py-1 rounded-lg text-xs">×${n}</button>`).join('')}
+                <button onclick="bmSetQty('max')" class="bg-cyan-600 text-white font-bold px-2.5 py-1 rounded-lg text-xs">Max</button>
+                <span class="text-[11px] text-emerald-300 font-bold ml-auto">💶 ${Math.floor(playerState.money).toLocaleString('fr-FR')} €</span>
+            </div>
+            ${rows}
+        </div>`;
+}
+
+function tradeBlackMarket(key, side) {
+    if (isInPrison()) return showToast('⛓️ Impossible en prison !', 'error');
+    const it = BM_ITEMS.find(i => i.key === key);
+    if (!it) return;
+    const qty = Math.max(1, Math.min(9999, Math.floor(bmQty) || 1));
+    const have = playerState.blackMarketStock[key] || 0;
+    let n = qty, total;
+    if (side === 'sell') {
+        if (have < 1) return showToast(`❌ Tu n’as aucun(e) ${it.name} à vendre !`, 'error');
+        n = Math.min(qty, have);
+        total = bmBatchSell(it, n);
+    } else {
+        total = bmBatchBuy(it, n);
+        if (playerState.money < total) return showToast(`❌ Il te faut ${total.toLocaleString('fr-FR')} € en cash !`, 'error');
+    }
+    if (Math.random() < bmRisk(it, n)) {
+        showToast('🚨 Descente de police pendant l’échange !', 'error');
+        sendToPrison(Math.max(10000, Math.floor(total * 0.25)), 60);
+        return;
+    }
+    if (side === 'sell') {
+        playerState.blackMarketStock[key] = have - n;
+        playerState.money += total;
+        playerState.totalEarned = (playerState.totalEarned || 0) + total;
+        bmSetPress(key, 'sell', Math.max(0.35, bmPress(key, 'sell') * Math.pow(BM_SELL_STEP, n)));
+        showToast(`💼 ${n} × ${it.name} vendu(s) : +${total.toLocaleString('fr-FR')} €`, 'success');
+    } else {
+        playerState.blackMarketStock[key] = have + n;
+        playerState.money -= total;
+        bmSetPress(key, 'buy', Math.min(3, bmPress(key, 'buy') * Math.pow(BM_BUY_STEP, n)));
+        showToast(`🛒 ${n} × ${it.name} acheté(s) : -${total.toLocaleString('fr-FR')} €`, 'success');
+    }
+    playerState.morality = Math.max(0, (playerState.morality ?? 50) - 1);
+    playSound('coin');
+    updateHUD();
+    saveGame(true);
+    renderActivityBody();
+}
+
 function restAtHome() {
     playerState.energy = 100;
     playerState.health = 100;
@@ -8152,6 +8331,7 @@ function upgradeHouse(cost) {
     playerState.money -= cost;
     playerState.houseLevel++;
     playerState.passiveIncome += 12;
+    if (playerState.currentBuilding === 'home') { const hb = BUILDINGS.find(x => x.id === 'home'); if (hb) buildInteriorScene(hb); }
     playSound('win');
     showToast('🏡 Résidence améliorée (+12 €/s passif) !', 'success');
     updateHUD();
@@ -8351,13 +8531,32 @@ setInterval(() => {
     updateHUD();
 }, 1000);
 
-// Moteur boursier actualisé toutes les 10 secondes
-setInterval(() => {
-    const now = Date.now();
-    if (!activeMarketCrisis && now - lastMarketCrisisAt > 45000 && Math.random() < 0.14) {
-        activeMarketCrisis = ECONOMIC_CRISES[Math.floor(Math.random() * ECONOMIC_CRISES.length)];
-        lastMarketCrisisAt = now;
-        showToast(`${activeMarketCrisis.title} — ${activeMarketCrisis.desc}`, 'error');
+// --- BOURSE PARTAGÉE : mêmes cours pour tous les joueurs (simulation déterministe sur l'horloge) ---
+const BASE_STOCKS = JSON.parse(JSON.stringify(STOCKS));
+const MARKET_TICK_MS = 10000;
+const marketMonthStart = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
+let marketEpoch = marketMonthStart(), marketTick = -1, marketCrisisTick = -99;
+
+function mulberry32(a) {
+    return function () {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function resetMarketToBase() {
+    Object.keys(BASE_STOCKS).forEach(k => Object.assign(STOCKS[k], JSON.parse(JSON.stringify(BASE_STOCKS[k]))));
+    activeMarketCrisis = null; marketCrisisTick = -99; marketTick = -1;
+}
+
+function stepMarket(tick, live) {
+    const rng = mulberry32((tick * 2654435761 + 12345) >>> 0);
+    if (!activeMarketCrisis && tick - marketCrisisTick > 5 && rng() < 0.14) {
+        activeMarketCrisis = ECONOMIC_CRISES[Math.floor(rng() * ECONOMIC_CRISES.length)];
+        marketCrisisTick = tick;
+        if (live) showToast(`${activeMarketCrisis.title} — ${activeMarketCrisis.desc}`, 'error');
         Object.entries(activeMarketCrisis.effects).forEach(([sym, mult]) => {
             const st = STOCKS[sym];
             if (st) {
@@ -8366,44 +8565,51 @@ setInterval(() => {
                 if (st.history.length > 24) st.history.shift();
             }
         });
-    } else if (activeMarketCrisis && now - lastMarketCrisisAt > 20000) {
+    } else if (activeMarketCrisis && tick - marketCrisisTick > 2) {
         activeMarketCrisis = null;
     }
 
     Object.values(STOCKS).forEach(st => {
         st.regimeTicks--;
         if (st.regimeTicks <= 0) {
-            st.regimeTicks = 6 + Math.floor(Math.random() * 8);
-            const r = Math.random();
+            st.regimeTicks = 6 + Math.floor(rng() * 8);
+            const r = rng();
             if (r < 0.36) { st.regime = 'rally'; st.drift = 0.0045; }
             else if (r < 0.72) { st.regime = 'dip'; st.drift = -0.0045; }
             else { st.regime = 'consolidation'; st.drift = 0.0005; }
         }
-
         const catPool = MARKET_CATALYSTS[st.symbol];
-        if (catPool && Math.random() < 0.06) {
-            const cat = catPool[Math.floor(Math.random() * catPool.length)];
+        if (catPool && rng() < 0.06) {
+            const cat = catPool[Math.floor(rng() * catPool.length)];
             st.price = Math.max(st.minBound, Math.min(st.maxBound, Number((st.price * cat.mult).toFixed(2))));
             st.fundamental = cat.newFund;
             st.news = cat.text;
         } else {
             const meanRev = (st.fundamental - st.price) / Math.max(1, st.fundamental) * 0.04;
-            const randSwing = (Math.random() - 0.495) * (st.volatility * 1.45);
-            const pctChange = st.drift + meanRev + randSwing;
-            st.price = Math.max(st.minBound, Math.min(st.maxBound, Number((st.price * (1 + pctChange)).toFixed(2))));
+            const randSwing = (rng() - 0.495) * (st.volatility * 1.45);
+            st.price = Math.max(st.minBound, Math.min(st.maxBound, Number((st.price * (1 + st.drift + meanRev + randSwing)).toFixed(2))));
         }
-
         st.history.push(st.price);
         if (st.history.length > 24) st.history.shift();
     });
+}
 
-    if (currentModalBuilding && currentModalTab === 'stocks') {
-        const activeEl = document.activeElement;
-        if (!activeEl || activeEl.tagName !== 'INPUT') {
-            renderActivityBody();
-        }
+function syncMarket(live) {
+    const ep = marketMonthStart();
+    if (ep !== marketEpoch) { marketEpoch = ep; resetMarketToBase(); }
+    const cur = Math.floor((Date.now() - marketEpoch) / MARKET_TICK_MS);
+    while (marketTick < cur) { marketTick++; stepMarket(marketTick, live && marketTick === cur); }
+}
+
+syncMarket(false);
+setInterval(() => {
+    const before = marketTick;
+    syncMarket(true);
+    const activeEl = document.activeElement;
+    if (marketTick !== before && currentModalBuilding && (currentModalTab === 'stocks' || currentModalTab === 'bm_trade' || currentModalTab === 'bm_sell')) {
+        if (!activeEl || activeEl.tagName !== 'INPUT') renderActivityBody();
     }
-}, 10000);
+}, 1000);
 
 // Sauvegarde automatique et diffusion position multijoueur
 setInterval(() => {
@@ -8610,18 +8816,7 @@ function animateLoop(now) {
         }
     }
 
-    if (!playerState.currentBuilding && paulMagnierEvent.active && paulMagnierEvent.mesh) {
-        if (Date.now() > paulMagnierEvent.expiresAt) {
-            paulMagnierEvent.active = false;
-            paulMagnierEvent.mesh.visible = false;
-        } else {
-            paulMagnierEvent.mesh.visible = true;
-            paulMagnierEvent.mesh.position.y = 0.16 + Math.abs(Math.sin(tSec * 4)) * 0.04;
-            if (Math.hypot(playerState.pos.x - paulMagnierEvent.x, playerState.pos.z - paulMagnierEvent.z) < 3.2) {
-                helpPaulMagnier();
-            }
-        }
-    }
+    updatePaulMagnier(dt, tSec);
 
     const baseSpeedMap = { foot: 10.5, scooter: 15.0, peugeot206: 18.5, sportscar: 20.5, supercar: 25.0, racing_bike: 19.5 };
     const moveSpeed = isInPrison() ? 4.5 : (baseSpeedMap[playerState.vehicle] || 10.5);
