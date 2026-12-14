@@ -210,6 +210,18 @@
         <button onclick="navigateToBuilding('gym')" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-800 active:scale-95 transition text-[11px] font-bold text-orange-300 whitespace-nowrap">
             <span>🏋️</span><span>Salle Muscu</span>
         </button>
+        <button onclick="navigateToBuilding('clean')" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-800 active:scale-95 transition text-[11px] font-bold text-rose-300 whitespace-nowrap">
+            <span>🧼</span><span>Le Clean</span>
+        </button>
+        <button onclick="navigateToBuilding('arcade')" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-800 active:scale-95 transition text-[11px] font-bold text-violet-300 whitespace-nowrap">
+            <span>🕹️</span><span>Arcade</span>
+        </button>
+        <button onclick="navigateToBuilding('bowling')" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-800 active:scale-95 transition text-[11px] font-bold text-sky-300 whitespace-nowrap">
+            <span>🎳</span><span>Bowling & Ciné</span>
+        </button>
+        <button onclick="navigateToBuilding('circuit')" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-800 active:scale-95 transition text-[11px] font-bold text-orange-300 whitespace-nowrap">
+            <span>🏁</span><span>Circuit</span>
+        </button>
         <button onclick="if (isInPrison()) return showToast('⛓️ Impossible en prison !', 'error'); closeActivityModal(); if (playerState.currentBuilding) exitCurrentBuilding(); autoTarget = { x: 0, z: 108 }; showToast('🏖️ Direction : Plage Nudiste', 'info');" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-800 active:scale-95 transition text-[11px] font-bold text-yellow-300 whitespace-nowrap">
             <span>🏖️</span><span>Plage Nudiste</span>
         </button>
@@ -322,7 +334,7 @@
 
                 <div>
                     <div class="text-[11px] font-extrabold uppercase text-yellow-300 mb-1">🧾 Fisc, maladies et soins</div>
-                    <p>Chaque jour de jeu, il peut y avoir un contrôle fiscal : choisis le bon montant ou perds 5 % de ton cash. Les maladies tombent environ toutes les 15 minutes. Plus tu es riche, plus les soins coûtent cher.</p>
+                    <p>Chaque jour de jeu, il peut y avoir un contrôle fiscal : choisis le bon montant ou perds 5 % de ton cash. Les maladies arrivent tous les 10 à 30 minutes, une fois que tu as un peu gagné. Au début ce sont de petits bobos pas chers (certains passent tout seuls). Plus tu es riche, plus les maladies sont graves et chères.</p>
                 </div>
 
                 <div>
@@ -332,7 +344,7 @@
 
                 <div>
                     <div class="text-[11px] font-extrabold uppercase text-slate-300 mb-1">📰 Journal de la ville</div>
-                    <p>Le kiosque Lucky Press, sur l'avenue à l'ouest, affiche les actus de la semaine : les records, les plus gros patrimoines et la vie du salon.</p>
+                    <p>Le kiosque Lucky Press, sur la grande avenue (côté ouest), affiche les actus de la semaine : les records, les plus gros patrimoines et la vie du salon.</p>
                 </div>
             </div>
         </div>
@@ -466,7 +478,7 @@
             if (!this.ready || !this.db || !this.uid) return;
             const now = syncTime(), hidden = typeof document !== 'undefined' && document.hidden;
             if (now - this.lastPub < (hidden ? 8000 : 1500)) return;
-            const COLD = ['money', 'vaultBalance', 'bankTotal', 'savings', 'popularity', 'roosterStats', 'civic', 'lotto', 'patrimoine', 'fishRecords', 'challengePct'];
+            const COLD = ['money', 'vaultBalance', 'bankTotal', 'savings', 'popularity', 'roosterStats', 'civic', 'lotto', 'patrimoine', 'fishRecords', 'challengePct', 'xs'];
             const full = JSON.parse(JSON.stringify(payload));
             delete full.updatedAt;
             ['x', 'z', 'yaw'].forEach(k => { if (typeof full[k] === 'number') full[k] = Math.round(full[k] * 10) / 10; });
@@ -684,6 +696,7 @@ window.RoomLink = {
             lotto: playerState.lotto ? { tickets: playerState.lotto.tickets, jackpot: playerState.lotto.jackpot, lastDraw: playerState.lotto.lastDraw } : null,
             patrimoine: getPatrimoine(),
             fishRecords: (playerState.fishing && playerState.fishing.records) || {},
+            xs: (typeof xsPublic === 'function') ? xsPublic() : null,
             challengePct: challengePct(),
             updatedAt: Date.now()
         };
@@ -1641,7 +1654,9 @@ const BUILDINGS = [
         interiorWall: 0x064e3b,
         stations: [
             { id: 'rest', label: 'Chambre & Trousse Secours', icon: '🛏️', x: -4.5, z: -3, tab: 'rest' },
-            { id: 'upgrade', label: 'Extension Villa', icon: '🏡', x: 4.5, z: -3, tab: 'upgrade' }
+            { id: 'upgrade', label: 'Extension Villa', icon: '🏡', x: 4.5, z: -3, tab: 'upgrade' },
+            { id: 'companion', label: 'Animal de compagnie', icon: '🐶', x: -4.5, z: 2.5, tab: 'companion' },
+            { id: 'party', label: 'Soirée entre potes', icon: '🎉', x: 4.5, z: 2.5, tab: 'party' }
         ]
     },
     {
@@ -1857,9 +1872,84 @@ const BUILDINGS = [
         interiorWall: 0x1e3a8a,
         stations: [
             { id: 'mairie_vote', label: 'Isoloir & Résultats', icon: '🗳️', x: -4, z: -3, tab: 'mairie_vote' },
-            { id: 'mairie_office', label: 'Bureau du Maire', icon: '📜', x: 4, z: -3, tab: 'mairie_office' }
+            { id: 'mairie_office', label: 'Bureau du Maire', icon: '📜', x: 4, z: -3, tab: 'mairie_office' },
+            { id: 'x_quests', label: 'Missions du jour', icon: '📋', x: 0, z: 3, tab: 'x_quests' },
+            { id: 'ecole', label: 'Université de Lucky Town', icon: '🎓', x: -4, z: 3, tab: 'ecole' }
         ]
-    }    
+    }    ,
+    {
+        id: 'clean',
+        name: 'Le Clean',
+        tag: 'Pressothérapie • Coaching bien-être • Cabines privées',
+        icon: '🧼',
+        color: '#fb7185',
+        hex: 0xe11d48,
+        x: 62, z: 40,
+        w: 14, d: 12, h: 8.5,
+        doorSide: 'west',
+        interiorFloor: 0x1f0a12,
+        interiorWall: 0x4c0519,
+        stations: [
+            { id: 'clean_lobby', label: 'Accueil & Formules', icon: '🧼', x: -4, z: -3, tab: 'clean_lobby' },
+            { id: 'clean_cabin', label: 'Cabine privée — Session guidée', icon: '🚪', x: 4, z: -3, tab: 'clean_cabin' }
+        ]
+    }
+    ,
+    {
+        id: 'arcade',
+        name: 'Lucky Arcade',
+        tag: 'Réflexe • Mémoire • Plus ou Moins • Grue à peluches',
+        icon: '🕹️',
+        color: '#a78bfa',
+        hex: 0x6d28d9,
+        x: 62, z: -14,
+        w: 14, d: 12, h: 8,
+        doorSide: 'west',
+        interiorFloor: 0x1e1b4b,
+        interiorWall: 0x3b0764,
+        stations: [
+            { id: 'x_reflex', label: 'Test de Réflexe', icon: '⚡', x: -5, z: -4, tab: 'x_reflex' },
+            { id: 'x_memory', label: 'Mémoire', icon: '🧠', x: 5, z: -4, tab: 'x_memory' },
+            { id: 'x_hilo', label: 'Plus ou Moins', icon: '🔢', x: -5, z: 2, tab: 'x_hilo' },
+            { id: 'x_claw', label: 'Grue à peluches', icon: '🧸', x: 5, z: 2, tab: 'x_claw' }
+        ]
+    },
+    {
+        id: 'bowling',
+        name: 'Lucky Bowling & Ciné',
+        tag: 'Bowling • Fléchettes • Cinéma',
+        icon: '🎳',
+        color: '#38bdf8',
+        hex: 0x0369a1,
+        x: 62, z: 4,
+        w: 15, d: 12, h: 8.5,
+        doorSide: 'west',
+        interiorFloor: 0x0c1a2e,
+        interiorWall: 0x0c4a6e,
+        stations: [
+            { id: 'x_bowl', label: 'Bowling', icon: '🎳', x: -5, z: -3, tab: 'x_bowl' },
+            { id: 'x_darts', label: 'Fléchettes', icon: '🎯', x: 5, z: -3, tab: 'x_darts' },
+            { id: 'x_cine', label: 'Cinéma', icon: '🎬', x: 0, z: 3, tab: 'x_cine' }
+        ]
+    },
+    {
+        id: 'circuit',
+        name: 'Lucky Circuit',
+        tag: 'Karting • Hamster Derby • Classement des potes',
+        icon: '🏁',
+        color: '#f97316',
+        hex: 0xc2410c,
+        x: 62, z: 22,
+        w: 15, d: 12, h: 8.5,
+        doorSide: 'west',
+        interiorFloor: 0x1c1208,
+        interiorWall: 0x431407,
+        stations: [
+            { id: 'x_kart', label: 'Karting', icon: '🏎️', x: -5, z: -3, tab: 'x_kart' },
+            { id: 'x_hamster', label: 'Hamster Derby (commun)', icon: '🐹', x: 5, z: -3, tab: 'x_hamster' },
+            { id: 'x_board', label: 'Classement des potes', icon: '🏆', x: 0, z: 3, tab: 'x_board' }
+        ]
+    }
 ];
 
 const VEHICLE_INSURANCE_PLANS = [
@@ -3008,9 +3098,9 @@ function buildGrandAvenueCity() {
 
     // Kiosque Lucky Press : petite échoppe
     const lpKiosk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.2, 1.6), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }));
-    lpKiosk.position.set(-39.5, 1.1, -0.5);
+    lpKiosk.position.set(-12.2, 1.1, -31.5);
     const lpRoof = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.25, 2.0), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 }));
-    lpRoof.position.set(-39.5, 2.35, -0.5);
+    lpRoof.position.set(-12.2, 2.35, -31.5);
     exteriorGroup.add(lpKiosk, lpRoof);
     // Voiture de taxi jaune, garée à côté de la route
     const taxiCar = makeRaceCarMesh(0xfacc15);
@@ -3018,11 +3108,45 @@ function buildGrandAvenueCity() {
     exteriorGroup.add(taxiCar);
     // Repères au sol des nouvelles activités (ferme, taxi, pétanque)
     EXTRA_SPOTS.forEach(sp => {
+        if (sp.id === 'farm') return; // la ferme a son vrai champ (juste en dessous)
+        if (sp.id === 'petanque') { buildPetanqueTerrain(sp); return; }
         const mark = new THREE.Mesh(new THREE.CircleGeometry(3, 24), new THREE.MeshStandardMaterial({ color: sp.color, roughness: 0.9 }));
         mark.rotation.x = -Math.PI / 2;
         mark.position.set(sp.x, 0.27, sp.z);
         exteriorGroup.add(mark);
     });
+    // Ferme : vrai champ de légumes texturé (sillons de terre + plants), clôture et épouvantail
+    {
+        const fieldTex = makeCanvasTexture(256, 256, (ctx, w, h) => {
+            ctx.fillStyle = '#5b3a1e'; ctx.fillRect(0, 0, w, h);
+            for (let y = 0; y < h; y += 32) {
+                ctx.fillStyle = '#4a2f18'; ctx.fillRect(0, y, w, 12);
+                ctx.fillStyle = '#7a5230'; ctx.fillRect(0, y + 12, w, 20);
+                for (let x = 8; x < w; x += 22) {
+                    ctx.fillStyle = ['#22c55e', '#16a34a', '#4ade80'][((x + y) / 22 | 0) % 3];
+                    ctx.beginPath(); ctx.arc(x + (y % 3), y + 22, 6.5, 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.arc(x + (y % 3), y + 22, 2.2, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+            for (let i = 0; i < 350; i++) { ctx.fillStyle = 'rgba(0,0,0,0.10)'; ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+        });
+        fieldTex.wrapS = fieldTex.wrapT = THREE.RepeatWrapping; fieldTex.repeat.set(2.2, 1.6);
+        const field = new THREE.Mesh(new THREE.PlaneGeometry(11, 8), new THREE.MeshStandardMaterial({ map: fieldTex, roughness: 1 }));
+        field.rotation.x = -Math.PI / 2; field.position.set(-40, 0.28, 81); field.receiveShadow = true;
+        exteriorGroup.add(field);
+        const fenceMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.9 });
+        [[0, -4.2, 11.6, 0.15], [0, 4.2, 11.6, 0.15]].forEach(([dx, dz, w]) => {
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, 0.12), fenceMat); rail.position.set(-40 + dx, 0.7, 81 + dz); exteriorGroup.add(rail);
+        });
+        for (let i = -5; i <= 5; i += 2.5) [-4.2, 4.2].forEach(dz => {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1, 0.16), fenceMat); post.position.set(-40 + i, 0.5, 81 + dz); exteriorGroup.add(post);
+        });
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.2, 6), fenceMat); pole.position.set(-40, 1.3, 81);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.08, 0.08), fenceMat); arm.position.set(-40, 1.9, 81);
+        const hat = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.5, 8), new THREE.MeshStandardMaterial({ color: 0xca8a04 })); hat.position.set(-40, 2.65, 81);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), new THREE.MeshStandardMaterial({ color: 0xfde68a })); head.position.set(-40, 2.35, 81);
+        exteriorGroup.add(pole, arm, hat, head);
+    }
     // Coin pêche : étang et banc
     const pond = new THREE.Mesh(new THREE.CircleGeometry(4, 32), new THREE.MeshStandardMaterial({ color: 0x0e7490, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.85 }));
     pond.rotation.x = -Math.PI / 2;
@@ -3976,7 +4100,8 @@ function extraNPCAction(act) {
 }
 
 function kentinPrice(cost) {
-    return Date.now() < (playerState.kentinDiscountUntil || 0) ? Math.round(cost * 0.99 * 100) / 100 : cost;
+    const base = Date.now() < (playerState.kentinDiscountUntil || 0) ? Math.round(cost * 0.99 * 100) / 100 : cost;
+    return Math.round(base * eventShopMult() * 100) / 100;
 }
 
 function buildPoliticalNPCs() {
@@ -5054,8 +5179,8 @@ function buildDetailedStation3D(buildingId, st, accentHex) {
             }
         }
         g.add(shelf);
-    } else if (st.id === 'pmu_bar' || st.id === 'pmu_loto' || st.id === 'fuel_pump' || st.id === 'mairie_vote' || st.id === 'mairie_office') {
-        const col = { pmu_bar: 0xf59e0b, pmu_loto: 0x22c55e, fuel_pump: 0xef4444, mairie_vote: 0x3b82f6, mairie_office: 0xa78bfa }[st.id];
+    } else if (st.id === 'pmu_bar' || st.id === 'pmu_loto' || st.id === 'fuel_pump' || st.id === 'mairie_vote' || st.id === 'mairie_office' || st.id === 'ecole' || st.id === 'companion' || st.id === 'party') {
+        const col = { pmu_bar: 0xf59e0b, pmu_loto: 0x22c55e, fuel_pump: 0xef4444, mairie_vote: 0x3b82f6, mairie_office: 0xa78bfa, ecole: 0x38bdf8, companion: 0xf472b6, party: 0xfacc15 }[st.id];
         const cnt = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.0, 1.0), darkWood);
         cnt.position.y = 0.5;
         const ctop = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 1.2), metalMat);
@@ -6092,16 +6217,22 @@ function isInPrison() {
 
 // --- ÉVÉNEMENTS DE VIE : BLESSURES & MARIAGE / DIVORCE ---
 const INJURIES_CATALOG = [
-    { name: 'Torsion testiculaire aiguë', icon: '🚑', healCost: 1100, hpLoss: 18, desc: 'Douleur fulgurante comme Enzo ! Urgence chirurgicale requise.' },
-    { name: 'Appendicite aiguë', icon: '🩺', healCost: 1300, hpLoss: 20, desc: 'Inflammation sévère de l’appendice, opération nécessaire.' },
-    { name: 'Diarrhée foudroyante', icon: '🧻', healCost: 375, hpLoss: 12, desc: 'Intoxication sévère, déshydratation rapide !' },
-    { name: 'Entorse de la cheville', icon: '🩼', healCost: 550, hpLoss: 14, desc: 'Faux pas sur le trottoir de l’avenue.' },
-    { name: 'Intoxication alimentaire', icon: '🤢', healCost: 975, hpLoss: 13, desc: 'Un snack douteux te rend malade.' },
-    { name: 'Grippe carabinée', icon: '🤧', healCost: 260, hpLoss: 8, desc: 'Fièvre et courbatures, il faut se reposer.' },
-    { name: 'Calcul rénal', icon: '💎', healCost: 1500, hpLoss: 16, desc: 'Une douleur qui irradie. Il faut le faire retirer.' },
-    { name: 'Allergie sévère aux fruits de mer', icon: '🦐', healCost: 480, hpLoss: 11, desc: 'Gonflement du visage, traitement d’urgence.' },
-    { name: 'Infarctus léger', icon: '❤️‍🩹', healCost: 4200, hpLoss: 24, desc: 'Un malaise sérieux. Hospitalisation immédiate.' },
-    { name: 'Épuisement professionnel', icon: '🫠', healCost: 2400, hpLoss: 9, desc: 'Trop de pression, trop de réunions. Il faut couper.' }
+    // Niveau 1 : bénin (disponible dès le début, passe tout seul en 3 min)
+    { tier: 1, minWealth: 0, name: 'Rhume', icon: '🤧', healCost: 25, hpLoss: 4, desc: 'Nez qui coule, rien de grave.' },
+    { tier: 1, minWealth: 0, name: 'Grippe carabinée', icon: '🤒', healCost: 60, hpLoss: 6, desc: 'Fièvre et courbatures, il faut se reposer.' },
+    { tier: 1, minWealth: 0, name: 'Mal de dos', icon: '🦴', healCost: 45, hpLoss: 5, desc: 'Tu as porté trop de cartons.' },
+    { tier: 1, minWealth: 0, name: 'Entorse légère', icon: '🩼', healCost: 70, hpLoss: 7, desc: 'Faux pas sur le trottoir de l’avenue.' },
+    // Niveau 2 : sérieux (à partir de 15 000 € de patrimoine)
+    { tier: 2, minWealth: 15000, name: 'Intoxication alimentaire', icon: '🤢', healCost: 300, hpLoss: 11, desc: 'Un snack douteux te rend malade.' },
+    { tier: 2, minWealth: 15000, name: 'Diarrhée foudroyante', icon: '🧻', healCost: 180, hpLoss: 10, desc: 'Intoxication sévère, déshydratation rapide !' },
+    { tier: 2, minWealth: 15000, name: 'Allergie sévère aux fruits de mer', icon: '🦐', healCost: 220, hpLoss: 10, desc: 'Gonflement du visage, traitement d’urgence.' },
+    { tier: 2, minWealth: 15000, name: 'Entorse de la cheville', icon: '🩼', healCost: 250, hpLoss: 12, desc: 'Une vilaine chute dans l’avenue.' },
+    { tier: 2, minWealth: 15000, name: 'Épuisement professionnel', icon: '🫠', healCost: 500, hpLoss: 9, desc: 'Trop de pression, trop de réunions. Il faut couper.' },
+    // Niveau 3 : grave (à partir de 200 000 € de patrimoine)
+    { tier: 3, minWealth: 200000, name: 'Appendicite aiguë', icon: '🩺', healCost: 1300, hpLoss: 18, desc: 'Inflammation sévère de l’appendice, opération nécessaire.' },
+    { tier: 3, minWealth: 200000, name: 'Calcul rénal', icon: '💎', healCost: 1500, hpLoss: 16, desc: 'Une douleur qui irradie. Il faut le faire retirer.' },
+    { tier: 3, minWealth: 200000, name: 'Torsion testiculaire aiguë', icon: '🚑', healCost: 1100, hpLoss: 16, desc: 'Douleur fulgurante comme Enzo ! Urgence chirurgicale requise.' },
+    { tier: 3, minWealth: 200000, name: 'Infarctus léger', icon: '❤️‍🩹', healCost: 4200, hpLoss: 22, desc: 'Un malaise sérieux. Hospitalisation immédiate.' }
 ];
 // Prix des soins selon le patrimoine : x1 à 0 €, x11 à 1 M€, x101 à 100 M€, plafonné à x500 (la gravité ne change pas)
 function wealthCostFactor() {
@@ -6111,9 +6242,17 @@ function wealthCostFactor() {
 
 function triggerRandomInjuryEvent() {
     if (playerState.activeInjury || isInPrison()) return;
-    const base = INJURIES_CATALOG[Math.floor(Math.random() * INJURIES_CATALOG.length)];
+    // Gravité selon le patrimoine : un débutant n'a que des petits bobos ; les soins ne dépassent jamais 15 % de ce qu'on possède
+    const patri = typeof getPatrimoine === 'function' ? getPatrimoine() : 0;
+    const pool = INJURIES_CATALOG.filter(i => patri >= i.minWealth);
+    const weights = pool.map(i => i.tier === 1 ? 5 : i.tier === 2 ? 3 : 1);
+    let roll = Math.random() * weights.reduce((a, b) => a + b, 0), pick = 0;
+    for (let k = 0; k < weights.length; k++) { roll -= weights[k]; if (roll <= 0) { pick = k; break; } }
+    const base = pool[pick];
     const f = wealthCostFactor();
-    const inj = { ...base, healCost: Math.round(base.healCost * f) };
+    const cost = Math.max(10, Math.min(Math.round(base.healCost * f), Math.max(20, Math.round(patri * 0.15))));
+    const inj = { ...base, healCost: cost };
+    if (base.tier === 1) inj.selfHealAt = Date.now() + 180000;
     playerState.activeInjury = inj;
     playerState.lastInjuryAt = Date.now();
     playerState.health = Math.max(10, playerState.health - inj.hpLoss);
@@ -6129,7 +6268,7 @@ function triggerRandomInjuryEvent() {
             <div class="text-base font-extrabold text-white">${inj.name}</div>
             <p class="text-xs text-slate-300">${inj.desc}</p>
             <div class="bg-rose-950/50 border border-rose-500/40 rounded-2xl p-3 text-xs text-rose-200">
-                Tu as perdu <strong>-${inj.hpLoss}% Vie</strong> et ta santé continue de baisser tant que tu n'es pas soigné !
+                Tu as perdu <strong>-${inj.hpLoss}% Vie</strong> et ta santé baisse lentement (-1% toutes les 10 s) tant que tu n'es pas soigné.${inj.selfHealAt ? '<br>🍵 Maladie bénigne : elle passe toute seule en 3 minutes.' : ''}
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                 <button onclick="healActiveInjuryDirect()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-xs">
@@ -8674,9 +8813,515 @@ function setCustomBetField(inputId, val, fn, isAbsolute = false) {
     if (typeof fn === 'function') fn(next);
 }
 
+// --- LE CLEAN : formules détente (cabine privée) ---
+const CLEAN_PACKS = [
+    { id: 'express', name: '🧼 Express 10 min', desc: 'Pressothérapie rapide • boost moral léger', costMin: 80, costMax: 180, taps: 6, window: 12, happy: 8, well: 6, energy: -8 },
+    { id: 'comfort', name: '🫧 Confort 20 min', desc: 'Cabine premium • coaching guidé', costMin: 220, costMax: 420, taps: 10, time: 16, happy: 16, well: 12, energy: -12 },
+    { id: 'prestige', name: '💎 Prestige 35 min', desc: 'Suite privée • protocole intensif', costMin: 550, costMax: 980, taps: 14, time: 20, happy: 28, well: 20, energy: -18 }
+];
+let cleanSession = null;
+
+function cleanPackPrice(pack) {
+    const seed = Math.floor(Date.now() / 60000) + (pack.id.charCodeAt(0) * 17);
+    const t = (Math.sin(seed * 12.9898) * 43758.5453) % 1;
+    const r = t < 0 ? t + 1 : t;
+    return Math.round(pack.costMin + r * (pack.costMax - pack.costMin));
+}
+
+function renderCleanUI(inCabin) {
+    if (cleanSession && cleanSession.active) return renderCleanMiniGame();
+    const packs = CLEAN_PACKS.map(p => {
+        const price = cleanPackPrice(p);
+        return `<div class="bg-slate-950/80 border border-rose-500/30 p-3.5 rounded-2xl flex flex-wrap justify-between items-center gap-2">
+            <div>
+                <div class="font-bold text-sm text-white">${p.name}</div>
+                <div class="text-[11px] text-rose-200/90">${p.desc}</div>
+                <div class="text-[11px] text-amber-300 mt-0.5">+${p.happy}% Moral • +${p.well}% Forme • Mini-jeu rythme</div>
+            </div>
+            <button onclick="startCleanSession('${p.id}', ${price})" class="bg-rose-600 hover:bg-rose-500 text-white font-extrabold px-4 py-2 rounded-xl text-xs">${price.toLocaleString('fr-FR')} €</button>
+        </div>`;
+    }).join('');
+    return `<div class="space-y-3">
+        <div class="bg-rose-950/40 border border-rose-400/40 rounded-xl p-3 text-xs text-rose-100 leading-relaxed">
+            <strong>🧼 LE CLEAN — Cabines privées :</strong> choisis une formule de détente guidée.
+            Les tarifs varient selon l’affluence. Une session réussie remonte le moral… mais si tu es en couple, le risque de divorce <strong>augmente de 2 %</strong>.
+            ${inCabin ? '<br><span class="text-amber-300">Tu es en cabine : lance directement une session.</span>' : ''}
+        </div>
+        ${packs}
+    </div>`;
+}
+
+function startCleanSession(packId, price) {
+    if (isInPrison()) return showToast('⛓️ Impossible en prison !', 'error');
+    if (cleanSession && cleanSession.active) return;
+    const pack = CLEAN_PACKS.find(p => p.id === packId);
+    if (!pack) return;
+    const cost = Math.max(1, Math.floor(Number(price) || cleanPackPrice(pack)));
+    if (playerState.money < cost) return showToast('❌ Pas assez de cash !', 'error');
+    playerState.money -= cost;
+    cleanSession = {
+        active: true,
+        packId: pack.id,
+        cost,
+        need: pack.taps,
+        done: 0,
+        timeLeft: pack.time,
+        happy: pack.happy,
+        well: pack.well,
+        energy: pack.energy,
+        timer: null
+    };
+    playSound('click');
+    updateHUD();
+    saveGame(true);
+    cleanSession.timer = setInterval(() => {
+        if (!cleanSession || !cleanSession.active) return;
+        cleanSession.timeLeft -= 1;
+        if (cleanSession.timeLeft <= 0) {
+            finishCleanSession(false);
+            return;
+        }
+        if (currentModalTab === 'clean_lobby' || currentModalTab === 'clean_cabin') renderActivityBody();
+    }, 1000);
+    if (currentModalTab === 'clean_lobby' || currentModalTab === 'clean_cabin') renderActivityBody();
+}
+
+function renderCleanMiniGame() {
+    const s = cleanSession;
+    if (!s) return '';
+    const pct = Math.min(100, Math.round((s.done / s.need) * 100));
+    return `<div class="space-y-3">
+        <div class="bg-rose-950/50 border border-rose-400/50 rounded-2xl p-4 text-center space-y-2">
+            <div class="text-xs font-extrabold uppercase text-rose-200">Session en cours — suis le rythme</div>
+            <div class="text-3xl font-game font-extrabold text-amber-300">${s.timeLeft}s</div>
+            <div class="text-[11px] text-slate-300">Progression ${s.done} / ${s.need}</div>
+            <div class="w-full h-3 bg-slate-900 rounded-full overflow-hidden border border-rose-500/30">
+                <div class="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all" style="width:${pct}%"></div>
+            </div>
+            <button onclick="tapCleanBeat()" class="mt-2 w-full bg-rose-500 hover:bg-rose-400 text-white font-extrabold text-lg py-4 rounded-2xl active:scale-95 shadow-xl">
+                🫧 APPUI RYTHMÉ
+            </button>
+            <div class="text-[10px] text-slate-400">Enchaîne les appuis avant la fin du chrono</div>
+        </div>
+    </div>`;
+}
+
+function tapCleanBeat() {
+    if (!cleanSession || !cleanSession.active) return;
+    cleanSession.done += 1;
+    playSound('click');
+    if (cleanSession.done >= cleanSession.need) {
+        finishCleanSession(true);
+        return;
+    }
+    if (currentModalTab === 'clean_lobby' || currentModalTab === 'clean_cabin') renderActivityBody();
+}
+
+function finishCleanSession(success) {
+    if (!cleanSession) return;
+    if (cleanSession.timer) { clearInterval(cleanSession.timer); cleanSession.timer = null; }
+    const s = cleanSession;
+    cleanSession = { ...s, active: false };
+    if (success) {
+        playerState.happiness = Math.min(100, playerState.happiness + s.happy);
+        playerState.wellbeing = Math.min(100, playerState.wellbeing + s.well);
+        playerState.energy = Math.max(5, Math.min(100, playerState.energy + s.energy));
+        if (playerState.isMarried) {
+            playerState.divorceRisk = Math.min(95, Math.round((playerState.divorceRisk ?? 35) + 2));
+            showToast(`🧼 Session réussie (+${s.happy}% moral). Risque de divorce : ${playerState.divorceRisk}%`, 'info');
+        } else {
+            showToast(`🧼 Session réussie : +${s.happy}% moral, +${s.well}% forme`, 'success');
+        }
+        playSound('win');
+    } else {
+        // Rembourse partiel si échec
+        const back = Math.floor(s.cost * 0.35);
+        playerState.money += back;
+        showToast(`⏳ Session interrompue. Remboursement partiel +${back} €`, 'error');
+        playSound('lose');
+    }
+    cleanSession = null;
+    updateHUD();
+    saveGame(true);
+    if (currentModalTab === 'clean_lobby' || currentModalTab === 'clean_cabin') renderActivityBody();
+}
+
+// ====== LUCKY EXTRAS : arcade, bowling & ciné, circuit, missions du jour ======
+function xs() {
+    const p = playerState;
+    if (!p.xtra) p.xtra = {};
+    const x = p.xtra, day = getGameClock().dayIdx;
+    if (!x.best) x.best = { reflex: 0, memory: 0, bowl: 0, darts: 0 };
+    if (!x.stats) x.stats = { wins: 0, ham: 0, karts: 0 };
+    if (!x.daily || x.daily.day !== day) x.daily = { day, wins: 0, bets: 0, karts: 0, cine: 0, claimed: {} };
+    return x;
+}
+function xsPublic() {
+    const x = xs();
+    return { rb: x.best.reflex, mb: x.best.memory, bw: x.best.bowl, dw: x.best.darts, hw: x.stats.ham, kw: x.stats.karts, hb: x.hamBet ? { round: x.hamBet.round, pick: x.hamBet.pick } : null };
+}
+function xSeed(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function xCharge(cost) {
+    if (playerState.money < cost) { showToast('❌ Pas assez de cash !', 'error'); return false; }
+    playerState.money -= cost; updateHUD(); return true;
+}
+function xGain(n, msg) {
+    n = Math.round(n); playerState.money += n; playerState.totalEarned = (playerState.totalEarned || 0) + n;
+    if (msg) showToast(msg, 'success');
+    playSound('win'); updateHUD(); saveGame(true);
+}
+function xWin() { const x = xs(); x.daily.wins++; x.stats.wins++; }
+function xRefresh() { if (currentModalBuilding && typeof currentModalTab === 'string' && currentModalTab.startsWith('x_') && document.getElementById('modal-body')) renderActivityBody(); }
+const xBox = (title, desc, inner) => `<div class="space-y-3"><div class="bg-slate-950/80 border border-amber-500/30 rounded-2xl p-3 text-xs text-slate-200 leading-relaxed"><strong>${title}</strong><br>${desc}</div>${inner}</div>`;
+const xBtn = (cls, label, fn, off) => `<button ${off ? 'disabled' : `onclick="${fn}"`} class="${off ? 'bg-slate-800 text-slate-500' : cls} font-extrabold px-4 py-3 rounded-xl text-sm w-full">${label}</button>`;
+const xMsg = m => `<div class="text-center text-xs text-amber-300 font-bold min-h-[18px]">${m || ''}</div>`;
+const xg = { reflex: {}, memory: {}, hilo: {}, claw: {}, kart: {}, bowl: {}, darts: {}, cine: {}, hamAmt: 500 };
+
+// --- barre mobile partagée (karting, bowling, fléchettes) ---
+const X_BAR = { pos: 0.5, dir: 1, speed: 0.02, timer: null, miss: 0 };
+function xBarRun(on) {
+    clearInterval(X_BAR.timer); X_BAR.timer = null; X_BAR.miss = 0;
+    if (!on) return;
+    X_BAR.timer = setInterval(() => {
+        X_BAR.pos += X_BAR.dir * X_BAR.speed;
+        if (X_BAR.pos >= 1) { X_BAR.pos = 1; X_BAR.dir = -1; } else if (X_BAR.pos <= 0) { X_BAR.pos = 0; X_BAR.dir = 1; }
+        const m = document.getElementById('x-bar-mark');
+        if (m) { m.style.left = (X_BAR.pos * 100) + '%'; X_BAR.miss = 0; } else if (++X_BAR.miss > 120) xBarRun(false);
+    }, 30);
+}
+function xBarHtml(zone) {
+    const z = zone || { a: 0.46, b: 0.54 };
+    return `<div class="relative w-full h-9 bg-slate-900 rounded-full border border-slate-700 overflow-hidden"><div class="absolute top-0 bottom-0 bg-emerald-500/50" style="left:${z.a * 100}%;width:${(z.b - z.a) * 100}%"></div><div id="x-bar-mark" class="absolute top-0 bottom-0 w-2 bg-amber-300 rounded" style="left:${X_BAR.pos * 100}%"></div></div>`;
+}
+function xBarEnsure() { if (!X_BAR.timer) xBarRun(true); }
+
+// --- ARCADE : réflexe ---
+function reflexStart() {
+    const g = xg.reflex; if (g.phase) return;
+    if (!xCharge(40)) return;
+    g.phase = 'wait'; g.msg = '';
+    g.timer = setTimeout(() => { g.phase = 'go'; g.t0 = performance.now(); xRefresh(); }, 1200 + Math.random() * 2600);
+    xRefresh();
+}
+function reflexClick() {
+    const g = xg.reflex, x = xs();
+    if (g.phase === 'wait') { clearTimeout(g.timer); g.phase = null; g.msg = '❌ Trop tôt ! Mise perdue.'; playSound('lose'); return xRefresh(); }
+    if (g.phase !== 'go') return;
+    const ms = Math.round(performance.now() - g.t0); g.phase = null;
+    const pay = ms < 250 ? 300 : ms < 350 ? 160 : ms < 500 ? 80 : 0;
+    if (!x.best.reflex || ms < x.best.reflex) x.best.reflex = ms;
+    if (pay > 0) { xWin(); g.msg = `⚡ ${ms} ms → +${pay} €`; xGain(pay); }
+    else { g.msg = `🐢 ${ms} ms… trop lent (moins de 500 ms pour gagner).`; playSound('lose'); saveGame(true); }
+    xRefresh();
+}
+function xRenderReflex() {
+    const g = xg.reflex, x = xs();
+    const btn = g.phase === 'wait' ? `<button onclick="reflexClick()" class="w-full py-10 rounded-2xl bg-rose-600 text-white font-extrabold text-xl">🔴 Attends le vert…</button>`
+        : g.phase === 'go' ? `<button onclick="reflexClick()" class="w-full py-10 rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-2xl animate-pulse">🟢 CLIQUE !</button>`
+        : xBtn('bg-amber-500 text-slate-950', 'Jouer (40 €)', 'reflexStart()');
+    return xBox('⚡ Test de réflexe', 'Clique dès que le bouton devient vert. Moins de 250 ms : 300 € • moins de 350 ms : 160 € • moins de 500 ms : 80 €. Trop tôt = mise perdue.', `${btn}${xMsg(g.msg)}<div class="text-[11px] text-slate-400 text-center">Ton record : ${x.best.reflex ? x.best.reflex + ' ms' : '—'}</div>`);
+}
+
+// --- ARCADE : mémoire (Simon) ---
+const X_COLORS = ['bg-rose-500', 'bg-emerald-500', 'bg-sky-500', 'bg-amber-400'];
+function memStart() {
+    const g = xg.memory; if (g.phase) return;
+    if (!xCharge(60)) return;
+    g.seq = []; g.round = 0; g.msg = ''; memNext();
+}
+function memNext() {
+    const g = xg.memory;
+    g.round++; g.seq.push(Math.floor(Math.random() * 4)); g.input = 0; g.phase = 'show'; g.lit = -1; xRefresh();
+    let i = 0;
+    const step = () => {
+        if (g.phase !== 'show') return;
+        if (i >= g.seq.length) { g.lit = -1; g.phase = 'input'; return xRefresh(); }
+        g.lit = g.seq[i++]; xRefresh();
+        g.timer = setTimeout(() => { g.lit = -1; xRefresh(); g.timer = setTimeout(step, 200); }, 550);
+    };
+    g.timer = setTimeout(step, 500);
+}
+function memTap(c) {
+    const g = xg.memory; if (g.phase !== 'input') return;
+    playSound('click');
+    if (c !== g.seq[g.input]) return memEnd(false);
+    g.input++;
+    if (g.input >= g.seq.length) {
+        if (g.round >= 8) return memEnd(true);
+        g.phase = 'wait'; g.timer = setTimeout(memNext, 700); xRefresh();
+    }
+}
+function memEnd(maxed) {
+    const g = xg.memory, x = xs(); clearTimeout(g.timer);
+    const cleared = maxed ? g.round : g.round - 1, pay = cleared * 80;
+    if (cleared > x.best.memory) x.best.memory = cleared;
+    g.phase = null;
+    if (pay > 0) { xWin(); g.msg = `🧠 ${cleared} manche(s) réussie(s) → +${pay} €`; xGain(pay); }
+    else { g.msg = '💥 Raté dès la première manche…'; playSound('lose'); saveGame(true); }
+    xRefresh();
+}
+function xRenderMemory() {
+    const g = xg.memory, x = xs();
+    const pads = X_COLORS.map((c, i) => `<button onclick="memTap(${i})" class="${c} h-20 rounded-2xl transition ${g.lit === i ? 'ring-4 ring-white scale-95' : 'opacity-50'}"></button>`).join('');
+    const st = g.phase === 'show' ? '👀 Observe la séquence…' : g.phase === 'input' ? `🎯 À toi ! (${g.input}/${g.seq.length})` : g.phase === 'wait' ? '✅ Bien joué…' : '';
+    return xBox('🧠 Mémoire', 'Reproduis la séquence de couleurs. Chaque manche réussie rapporte 80 € (8 manches max). Mise : 60 €.', `<div class="grid grid-cols-2 gap-2">${pads}</div>${xMsg(st || g.msg)}${g.phase ? '' : xBtn('bg-amber-500 text-slate-950', 'Jouer (60 €)', 'memStart()')}<div class="text-[11px] text-slate-400 text-center">Ton record : ${x.best.memory || '—'} manche(s)</div>`);
+}
+
+// --- ARCADE : plus ou moins ---
+function hiloStart() {
+    const g = xg.hilo; if (g.num) return;
+    if (!xCharge(80)) return;
+    g.num = 1 + Math.floor(Math.random() * 100); g.left = 7; g.msg = 'Devine le nombre entre 1 et 100.'; xRefresh();
+}
+function hiloGuess() {
+    const g = xg.hilo; if (!g.num) return;
+    const v = parseInt((document.getElementById('x-hilo-in') || {}).value, 10);
+    if (!(v >= 1 && v <= 100)) return showToast('Entre un nombre de 1 à 100.', 'error');
+    g.left--;
+    if (v === g.num) { const pay = 50 + 40 * g.left; g.num = 0; g.msg = `🎯 Trouvé ! → +${pay} €`; xWin(); xGain(pay); }
+    else if (g.left <= 0) { g.msg = `😵 Perdu… c’était ${g.num}.`; g.num = 0; playSound('lose'); saveGame(true); }
+    else g.msg = `${v < g.num ? '⬆️ Plus grand' : '⬇️ Plus petit'} (${g.left} essai${g.left > 1 ? 's' : ''})`;
+    xRefresh();
+}
+function xRenderHilo() {
+    const g = xg.hilo;
+    const inner = g.num ? `<input id="x-hilo-in" type="number" min="1" max="100" placeholder="1 - 100" class="w-full bg-slate-950 border border-slate-600 rounded-xl px-3 py-3 text-center text-white font-extrabold text-lg">${xBtn('bg-sky-600 text-white', 'Valider', 'hiloGuess()')}` : xBtn('bg-amber-500 text-slate-950', 'Jouer (80 €)', 'hiloStart()');
+    return xBox('🔢 Plus ou Moins', '7 essais pour trouver le nombre. Plus tu trouves vite, plus tu gagnes : de 90 € à 290 €.', `${inner}${xMsg(g.msg)}`);
+}
+
+// --- ARCADE : grue à peluches ---
+function clawPlay() {
+    const g = xg.claw; if (g.busy) return;
+    if (!xCharge(30)) return;
+    g.busy = true; g.msg = '🕹️ La pince descend…'; xRefresh();
+    setTimeout(() => {
+        g.busy = false;
+        if (Math.random() < Math.min(0.6, 0.25 * getLuckMultiplier())) {
+            const prizes = [['🧸 un ours', 80], ['🐙 une pieuvre', 120], ['🦄 une licorne', 200], ['🐸 une grenouille', 60]];
+            const [n, v] = prizes[Math.floor(Math.random() * prizes.length)];
+            g.msg = `🎉 Tu gagnes ${n} ! Revendu ${v} €`; xWin(); xGain(v);
+        } else { g.msg = '💨 Raté… la peluche est retombée.'; playSound('lose'); saveGame(true); }
+        xRefresh();
+    }, 1500);
+    updateHUD();
+}
+function xRenderClaw() {
+    const g = xg.claw;
+    return xBox('🧸 Grue à peluches', 'Une partie coûte 30 €. Environ 1 chance sur 4 d’attraper un lot (60 à 200 €). La chance du joueur aide un peu.', `<div class="text-center text-6xl py-2">${g.busy ? '🏗️' : '🧸'}</div>${xBtn('bg-pink-600 text-white', 'Lancer la grue (30 €)', 'clawPlay()', g.busy)}${xMsg(g.msg)}`);
+}
+
+// --- CIRCUIT : karting ---
+function kartZone() { const w = 0.2, a = 0.1 + Math.random() * (0.8 - w); xg.kart.zone = { a, b: a + w }; }
+function kartStart() {
+    const g = xg.kart; if (g.on) return;
+    if (!xCharge(100)) return;
+    g.on = true; g.gate = 0; g.hits = 0; g.msg = ''; kartZone(); X_BAR.speed = 0.022; xBarRun(true); xRefresh();
+}
+function kartTurn() {
+    const g = xg.kart; if (!g.on) return;
+    const hit = X_BAR.pos >= g.zone.a && X_BAR.pos <= g.zone.b;
+    if (hit) g.hits++;
+    playSound(hit ? 'click' : 'lose');
+    g.gate++;
+    if (g.gate >= 3) {
+        g.on = false; xBarRun(false);
+        const x = xs(); x.stats.karts++; x.daily.karts++;
+        const pay = [0, 60, 180, 350][g.hits], rank = ['4e 🐢', '3e 🥉', '2e 🥈', '1er 🥇'][g.hits];
+        g.msg = `🏁 Tu finis ${rank}${pay ? ` → +${pay} €` : ' → rien cette fois'}`;
+        if (g.hits >= 2) xWin();
+        if (pay) xGain(pay); else saveGame(true);
+    } else { g.msg = hit ? '✅ Virage parfait !' : '💥 Virage raté…'; kartZone(); X_BAR.speed = 0.022 + 0.006 * g.gate; }
+    xRefresh();
+}
+function xRenderKart() {
+    const g = xg.kart;
+    if (g.on) xBarEnsure();
+    const inner = g.on ? `${xBarHtml(g.zone)}${xBtn('bg-emerald-600 text-white', `🏎️ Virage ${g.gate + 1} / 3`, 'kartTurn()')}` : xBtn('bg-amber-500 text-slate-950', 'Prendre le départ (100 €)', 'kartStart()');
+    return xBox('🏎️ Karting', '3 virages : clique quand le curseur est dans la zone verte. 3 réussis : 1er (350 €) • 2 : 2e (180 €) • 1 : 3e (60 €).', `${inner}${xMsg(g.msg)}`);
+}
+
+// --- CIRCUIT : Hamster Derby (synchronisé pour tous les joueurs) ---
+const HAMS = [{ n: '🐹 Pépito', o: 2.6 }, { n: '🐭 Nugget', o: 3.5 }, { n: '🐹 Turbo', o: 4.8 }, { n: '🐹 Cacahuète', o: 7 }, { n: '🐹 Éclair', o: 12 }];
+const hamRound = () => Math.floor(syncTime() / 60000);
+function hamWinner(r) {
+    const rnd = xSeed(r * 7919 + 13); rnd();
+    const w = HAMS.map(h => 1 / h.o), s = w.reduce((a, b) => a + b, 0);
+    let t = rnd() * s;
+    for (let i = 0; i < w.length; i++) { t -= w[i]; if (t <= 0) return i; }
+    return 0;
+}
+function hamBetOn(pick) {
+    const x = xs(), r = hamRound(), sec = Math.floor((syncTime() % 60000) / 1000);
+    if (sec >= 45) return showToast('🏁 Les paris sont fermés, attends la prochaine course.', 'error');
+    if (x.hamBet && x.hamBet.round === r) return showToast('Tu as déjà parié sur cette course.', 'error');
+    if (!xCharge(xg.hamAmt)) return;
+    x.hamBet = { round: r, pick, amount: xg.hamAmt }; x.daily.bets++;
+    playSound('coin'); saveGame(true); xRefresh();
+}
+function hamSettle() {
+    const x = xs(), b = x.hamBet;
+    if (!b || hamRound() <= b.round) return;
+    x.hamBet = null;
+    const w = hamWinner(b.round);
+    if (w === b.pick) { const pay = Math.round(b.amount * HAMS[w].o); x.stats.ham++; xGain(pay, `🐹 ${HAMS[w].n} gagne ! +${fmtEur(pay)} €`); }
+    else { showToast(`🐹 ${HAMS[w].n} a gagné la course. Pari perdu (-${fmtEur(b.amount)} €).`, 'info'); saveGame(true); }
+    xRefresh();
+}
+function xRenderHamster() {
+    const x = xs(), r = hamRound(), sec = Math.floor((syncTime() % 60000) / 1000), open = sec < 45;
+    const mine = x.hamBet && x.hamBet.round === r ? x.hamBet : null;
+    const friends = HAMS.map(() => 0);
+    Object.values(remotePlayers || {}).forEach(rp => { const hb = rp && rp.xs && rp.xs.hb; if (hb && hb.round === r && friends[hb.pick] !== undefined) friends[hb.pick]++; });
+    const amts = [100, 500, 2000, 10000].map(a => `<button onclick="xg.hamAmt=${a};xRefresh()" class="${xg.hamAmt === a ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-200'} font-bold px-3 py-2 rounded-xl text-xs">${fmtEur(a)} €</button>`).join('');
+    const hams = HAMS.map((h, i) => `<button ${open && !mine ? `onclick="hamBetOn(${i})"` : 'disabled'} class="${mine && mine.pick === i ? 'bg-emerald-600 text-white' : (open && !mine ? 'bg-slate-800 hover:bg-slate-700 text-white' : 'bg-slate-900 text-slate-500')} rounded-xl p-2.5 text-left flex justify-between items-center text-xs font-bold"><span>${h.n}</span><span>x${h.o}${friends[i] ? ` • 👥 ${friends[i]}` : ''}</span></button>`).join('');
+    const hist = []; for (let k = r - 1; k >= r - 6; k--) hist.push(HAMS[hamWinner(k)].n.split(' ')[0]);
+    const last = HAMS[hamWinner(r - 1)].n;
+    const live = open ? `⏱️ Paris ouverts encore ${45 - sec}s` : `🏁 Course en cours… résultat : <strong class="text-amber-300">${HAMS[hamWinner(r)].n}</strong> (prochaine course dans ${60 - sec}s)`;
+    return xBox('🐹 Hamster Derby (course commune)', 'Une course par minute, la même pour tous les joueurs de la ville. Choisis ton hamster avant 45 s : tu gagnes mise × cote s’il arrive premier.', `<div class="text-center text-xs font-bold text-sky-300">${live}</div><div class="flex gap-1.5 justify-center">${amts}</div><div class="grid grid-cols-1 gap-1.5">${hams}</div>${mine ? `<div class="text-center text-xs text-emerald-300 font-bold">✅ Ton pari : ${fmtEur(mine.amount)} € sur ${HAMS[mine.pick].n}</div>` : ''}<div class="text-center text-[11px] text-slate-400">Dernier vainqueur : ${last} • Historique : ${hist.join(' ')} • Tes victoires : ${x.stats.ham}</div>`);
+}
+
+// --- CIRCUIT : classement des potes ---
+function xRenderBoard() {
+    const rows = [{ name: playerState.name + ' (toi)', s: xsPublic() }];
+    Object.values(remotePlayers || {}).forEach(rp => { if (rp && rp.xs) rows.push({ name: rp.name || 'Un joueur', s: rp.xs }); });
+    rows.sort((a, b) => (b.s.hw + b.s.kw) - (a.s.hw + a.s.kw));
+    const tr = rows.map(r => `<tr class="border-t border-slate-800"><td class="py-1.5 pr-2 font-bold text-white">${escapeHtml(r.name)}</td><td class="text-center">${r.s.rb ? r.s.rb + ' ms' : '—'}</td><td class="text-center">${r.s.mb || '—'}</td><td class="text-center">${r.s.bw || '—'}</td><td class="text-center">${r.s.dw || '—'}</td><td class="text-center">${r.s.hw || 0}</td><td class="text-center">${r.s.kw || 0}</td></tr>`).join('');
+    return xBox('🏆 Classement des potes', 'Les records des joueurs connectés en ce moment.', `<div class="overflow-x-auto"><table class="w-full text-[11px] text-slate-300"><thead><tr class="text-slate-400"><th class="text-left">Joueur</th><th>⚡ Réflexe</th><th>🧠 Mém.</th><th>🎳 Bowl.</th><th>🎯 Fléch.</th><th>🐹 Derby</th><th>🏎️ Kart</th></tr></thead><tbody>${tr}</tbody></table></div>`);
+}
+
+// --- BOWLING ---
+function bowlStart() {
+    const g = xg.bowl; if (g.on) return;
+    if (!xCharge(60)) return;
+    xg.bowl = { on: true, n: 0, pins: [], total: 0, msg: '' }; X_BAR.speed = 0.025; xBarRun(true); xRefresh();
+}
+function bowlThrow() {
+    const g = xg.bowl; if (!g.on) return;
+    const q = 1 - Math.abs(X_BAR.pos - 0.5) * 2, pins = Math.max(0, Math.min(10, Math.round(Math.pow(q, 1.6) * 11)));
+    g.pins.push(pins); g.total += pins; g.n++; playSound('click');
+    g.msg = pins >= 10 ? '🎳 STRIKE !' : `🎳 ${pins} quille(s)`;
+    if (g.n >= 5) {
+        g.on = false; xBarRun(false);
+        const x = xs(), pay = g.total >= 42 ? 450 : g.total >= 33 ? 220 : g.total >= 24 ? 100 : 0;
+        if (g.total > x.best.bowl) x.best.bowl = g.total;
+        g.msg = `🎳 Score final : ${g.total}/50${pay ? ` → +${pay} €` : ' → pas assez pour gagner (24 minimum)'}`;
+        if (pay) { xWin(); xGain(pay); } else { playSound('lose'); saveGame(true); }
+    }
+    xRefresh();
+}
+function xRenderBowl() {
+    const g = xg.bowl, x = xs();
+    if (g.on) xBarEnsure();
+    const inner = g.on ? `${xBarHtml()}${xBtn('bg-indigo-600 text-white', `🎳 Lancer (${g.n + 1} / 5)`, 'bowlThrow()')}<div class="text-center text-xs text-slate-300">Quilles : ${g.pins.join(' + ') || '—'} = ${g.total}</div>` : xBtn('bg-amber-500 text-slate-950', 'Jouer une partie (60 €)', 'bowlStart()');
+    return xBox('🎳 Bowling', '5 lancers : arrête le curseur au centre de la zone verte pour faire tomber un maximum de quilles. Total 24+ : 100 € • 33+ : 220 € • 42+ : 450 €.', `${inner}${xMsg(g.msg)}<div class="text-[11px] text-slate-400 text-center">Ton record : ${x.best.bowl || '—'}/50</div>`);
+}
+
+// --- FLÉCHETTES ---
+function dartsStart() {
+    const g = xg.darts; if (g.on) return;
+    if (!xCharge(50)) return;
+    xg.darts = { on: true, n: 0, sc: [], total: 0, msg: '' }; X_BAR.speed = 0.034; xBarRun(true); xRefresh();
+}
+function dartsThrow() {
+    const g = xg.darts; if (!g.on) return;
+    const d = Math.abs(X_BAR.pos - 0.5), s = d < 0.03 ? 50 : d < 0.1 ? 25 : d < 0.22 ? 10 : 0;
+    g.sc.push(s); g.total += s; g.n++; playSound('click');
+    g.msg = s === 50 ? '🎯 EN PLEIN DANS LE MILLE !' : s ? `🎯 ${s} points` : '💨 À côté…';
+    if (g.n >= 3) {
+        g.on = false; xBarRun(false);
+        const x = xs(), pay = g.total >= 100 ? 400 : g.total >= 60 ? 180 : g.total >= 35 ? 90 : 0;
+        if (g.total > x.best.darts) x.best.darts = g.total;
+        g.msg = `🎯 Total : ${g.total} pts${pay ? ` → +${pay} €` : ' → 35 points minimum pour gagner'}`;
+        if (pay) { xWin(); xGain(pay); } else { playSound('lose'); saveGame(true); }
+    }
+    xRefresh();
+}
+function xRenderDarts() {
+    const g = xg.darts, x = xs();
+    if (g.on) xBarEnsure();
+    const inner = g.on ? `${xBarHtml({ a: 0.47, b: 0.53 })}${xBtn('bg-rose-600 text-white', `🎯 Lancer (${g.n + 1} / 3)`, 'dartsThrow()')}<div class="text-center text-xs text-slate-300">Fléchettes : ${g.sc.join(' + ') || '—'} = ${g.total}</div>` : xBtn('bg-amber-500 text-slate-950', 'Jouer (50 €)', 'dartsStart()');
+    return xBox('🎯 Fléchettes', '3 fléchettes : stoppe le curseur sur le centre. Mille = 50 pts. Total 35+ : 90 € • 60+ : 180 € • 100+ : 400 €.', `${inner}${xMsg(g.msg)}<div class="text-[11px] text-slate-400 text-center">Ton record : ${x.best.darts || '—'} pts</div>`);
+}
+
+// --- CINÉMA ---
+const X_FILMS = ['🎬 « Les Hamsters de la Mort »', '🎬 « Fast & Fromage 9 »', '🎬 « Le Maire contre-attaque »', '🎬 « Titanic 2 : le Retour de l’iceberg »', '🎬 « Lucky Town Story »'];
+function cinePlay() {
+    const g = xg.cine; if (g.busy) return;
+    if (!xCharge(40)) return;
+    g.busy = true; g.left = 6; g.film = X_FILMS[Math.floor(Math.random() * X_FILMS.length)]; xRefresh();
+    g.timer = setInterval(() => {
+        g.left--;
+        if (g.left <= 0) {
+            clearInterval(g.timer); g.busy = false;
+            playerState.happiness = Math.min(100, (playerState.happiness ?? 50) + 18);
+            playerState.wellbeing = Math.min(100, (playerState.wellbeing ?? 80) + 6);
+            xs().daily.cine++;
+            g.msg = '🍿 Bon film ! +18% Moral, +6% Forme'; playSound('win'); updateHUD(); saveGame(true);
+        }
+        xRefresh();
+    }, 1000);
+}
+function xRenderCine() {
+    const g = xg.cine;
+    const inner = g.busy ? `<div class="text-center space-y-2"><div class="text-5xl">🍿</div><div class="text-sm font-bold text-white">${g.film}</div><div class="text-xs text-amber-300">Séance en cours… ${g.left}s</div></div>` : xBtn('bg-violet-600 text-white', 'Prendre une place (40 €)', 'cinePlay()');
+    return xBox('🎬 Cinéma', 'Une séance de 6 secondes : +18% de moral et +6% de forme.', `${inner}${xMsg(g.msg)}`);
+}
+
+// --- MISSIONS DU JOUR (Mairie) ---
+const X_QUESTS = [
+    { id: 'wins', t: '🕹️ Gagner 3 parties (arcade, bowling, fléchettes, karting)', goal: 3, reward: 350, get: x => x.daily.wins },
+    { id: 'bets', t: '🐹 Parier sur le Hamster Derby', goal: 1, reward: 300, get: x => x.daily.bets },
+    { id: 'karts', t: '🏁 Terminer une course de karting', goal: 1, reward: 300, get: x => x.daily.karts },
+    { id: 'cine', t: '🎬 Aller au cinéma', goal: 1, reward: 250, get: x => x.daily.cine },
+    { id: 'spend', t: '🛍️ Dépenser 2 000 € en ville', goal: 2000, reward: 500, get: () => { const c = playerState.civic; return (c && c.spend && c.spend['d' + getGameClock().dayIdx]) || 0; } }
+];
+function dailyQuests() {
+    const rnd = xSeed(getGameClock().dayIdx * 31 + 7), pool = X_QUESTS.slice(), out = [];
+    while (out.length < 3 && pool.length) out.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);
+    return out;
+}
+function questClaim(id) {
+    const x = xs(), q = X_QUESTS.find(z => z.id === id);
+    if (!q || x.daily.claimed[id] || q.get(x) < q.goal) return;
+    x.daily.claimed[id] = true;
+    xGain(q.reward, `📋 Mission accomplie : +${fmtEur(q.reward)} €`); xRefresh();
+}
+function xRenderQuests() {
+    const x = xs();
+    const rows = dailyQuests().map(q => {
+        const v = Math.min(q.goal, Math.floor(q.get(x))), done = v >= q.goal, claimed = x.daily.claimed[q.id];
+        return `<div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2"><div><div class="text-xs font-bold text-white">${q.t}</div><div class="text-[11px] text-slate-400">Progression : ${fmtEur(v)} / ${fmtEur(q.goal)} • Récompense : <span class="text-emerald-300 font-bold">${fmtEur(q.reward)} €</span></div></div>${xBtn('bg-emerald-600 text-white', claimed ? '✅ Récupérée' : (done ? '💰 Récupérer' : 'En cours…'), `questClaim('${q.id}')`, claimed || !done).replace('w-full', '')}</div>`;
+    }).join('');
+    return xBox('📋 Missions du jour', 'Trois nouvelles missions chaque jour de jeu, les mêmes pour tous les joueurs.', rows);
+}
+
+function xRender(tab) {
+    switch (tab) {
+        case 'x_reflex': return xRenderReflex();
+        case 'x_memory': return xRenderMemory();
+        case 'x_hilo': return xRenderHilo();
+        case 'x_claw': return xRenderClaw();
+        case 'x_kart': return xRenderKart();
+        case 'x_hamster': return xRenderHamster();
+        case 'x_board': return xRenderBoard();
+        case 'x_bowl': return xRenderBowl();
+        case 'x_darts': return xRenderDarts();
+        case 'x_cine': return xRenderCine();
+        case 'x_quests': return xRenderQuests();
+    }
+    return '';
+}
+setInterval(() => {
+    try {
+        hamSettle();
+        if (currentModalBuilding && (currentModalTab === 'x_hamster' || currentModalTab === 'x_board')) renderActivityBody();
+    } catch (e) {}
+}, 1000);
+
 function renderActivityBody() {
     const body = document.getElementById('modal-body');
     if (!body) return;
+    if (typeof currentModalTab === 'string' && currentModalTab.startsWith('x_')) { body.innerHTML = xRender(currentModalTab); return; }
     if (renderNewTabs(body, currentModalTab)) return;
 
     if (currentModalTab === 'roulette') {
@@ -9271,6 +9916,12 @@ function renderActivityBody() {
                 </div>
             </div>
         `;
+    } else if (currentModalTab === 'ecole') {
+        body.innerHTML = renderEcoleHTML();
+    } else if (currentModalTab === 'companion') {
+        body.innerHTML = renderCompanionHTML();
+    } else if (currentModalTab === 'party') {
+        body.innerHTML = renderPartyHTML();
     } else if (currentModalTab === 'pmu_bar') {
         body.innerHTML = renderPmuBarHTML();
     } else if (currentModalTab === 'pmu_loto') {
@@ -9436,6 +10087,8 @@ function renderActivityBody() {
                 </button>
             </div>
         `;
+    } else if (currentModalTab === 'clean_lobby' || currentModalTab === 'clean_cabin') {
+        body.innerHTML = renderCleanUI(currentModalTab === 'clean_cabin');
     } else if (currentModalTab === 'bm_trade' || currentModalTab === 'bm_sell') {
         body.innerHTML = renderBlackMarketUI(currentModalTab === 'bm_sell' ? 'sell' : 'buy');
     } else if (currentModalTab === 'spa_care') {
@@ -9494,7 +10147,11 @@ function renderActivityBody() {
         const jobs = [
             { name: '📦 Mini-Jeu : Livreur Express', pay: 42, energy: 15 },
             { name: '🍸 Mini-Jeu : Tri Colis VIP', pay: 80, energy: 25 },
-            { name: '💻 Mini-Jeu : Logistique Express', pay: 145, energy: 35 }
+            { name: '💻 Mini-Jeu : Logistique Express', pay: 145, energy: 35 },
+{ name: '🚚 Mini-Jeu : Déménageur', pay: 60, energy: 20 },
+            { name: '🍕 Mini-Jeu : Livreur de pizzas', pay: 55, energy: 18 },
+            { name: '🧹 Mini-Jeu : Nettoyeur de rues', pay: 30, energy: 10 },
+            { name: '📸 Mini-Jeu : Photographe de mariage', pay: 110, energy: 30 }
         ];
         const curJobIdx = playerState.fixedJobLevel ?? -1;
         const curJob = curJobIdx >= 0 ? FIXED_JOBS[curJobIdx] : null;
@@ -10877,7 +11534,7 @@ const RACE_SKILLS = [
 const RACE_MAX_LEVEL = 15; // niveau max PAR équipement (moteur, turbo, pneus, aéro)
 // Parking Lucky Racing : zone ouverte à l'ouest de l'avenue (pas un bâtiment)
 const EXTRA_SPOTS = [
-    { id: 'journal', name: 'Kiosque Lucky Press', tag: 'Journal de la ville • actus de la semaine', icon: '📰', x: -39.5, z: -0.5, color: 0xf1f5f9, stations: [{ id: 'journal_kiosk', label: 'Kiosque Lucky Press', icon: '📰', x: -39.5, z: -0.5, tab: 'journal' }] },
+    { id: 'journal', name: 'Kiosque Lucky Press', tag: 'Journal de la ville • actus de la semaine', icon: '📰', x: -12.2, z: -31.5, color: 0xf1f5f9, stations: [{ id: 'journal_kiosk', label: 'Kiosque Lucky Press', icon: '📰', x: -12.2, z: -31.5, tab: 'journal' }] },
     { id: 'taxi', name: 'Taxi Jaune (Lucky Town)', tag: 'Agence de taxi • Achat 35 000 € • Courses au timing', icon: '🚕', x: -40, z: 40, color: 0xfacc15, stations: [{ id: 'taxi_car', label: 'Taxi jaune', icon: '🚕', x: -40, z: 40, tab: 'taxi_shop' }] },
     { id: 'farm', name: 'Ferme de Lucky Town', tag: 'Récolte au timing', icon: '🥕', x: -40, z: 80, color: 0x65a30d, stations: [{ id: 'farm_job', label: 'Champ de légumes', icon: '🥕', x: -40, z: 80, tab: 'farm' }] },
     { id: 'petanque', name: 'Place de Pétanque', tag: 'Lancer au timing', icon: '🎯', x: 53, z: -40, color: 0x94a3b8, stations: [{ id: 'petanque_job', label: 'Terrain de pétanque', icon: '🎯', x: 53, z: -40, tab: 'petanque' }] }
@@ -11545,6 +12202,7 @@ function settleTaxAudit(timeout) {
 const TMG = {};
 function tmgRegister(prefix, cfg) { TMG[prefix] = { cfg, active: false, cooldownUntil: 0, iv: null, idx: 0, zone: [0, 0], pos: 0, dir: 1, good: 0 }; }
 function tmgHtml(prefix, title, desc) {
+    if (CUSTOM_MG[prefix]) return CUSTOM_MG[prefix].html(title, desc);
     return `
         <div class="space-y-3">
             <div class="bg-slate-950/80 border border-slate-700 rounded-2xl p-3 text-[11px] text-slate-200"><strong class="text-white">${title}</strong><br>${desc}</div>
@@ -11564,6 +12222,7 @@ function tmgTap(prefix) {
 }
 function tmgBegin(prefix) {
     const st = TMG[prefix];
+    if (CUSTOM_MG[prefix]) return customBegin(prefix);
     if (st.cfg.unlock && !st.cfg.unlock()) return showToast('🚕 Il te faut d’abord acheter l’agence de taxi (35 000 €).', 'error');
     if (Date.now() < st.cooldownUntil) return showToast(`⏳ Reviens dans ${Math.ceil((st.cooldownUntil - Date.now()) / 1000)} s.`, 'error');
     if (isInPrison()) return showToast('⛓️ Impossible en prison.', 'error');
@@ -11648,6 +12307,384 @@ tmgRegister('petanque', { rounds: 3, zoneW: 0.2, zoneMin: 0.1, zoneMax: 0.9, spe
         tmgPay(pay, `🎯 Pétanque gagnée (${good}/3) → +${pay.toLocaleString('fr-FR')} €`);
     } else showToast(`🎯 Perdu (${good}/3). Le cochonnet te nargue.`, 'info');
 } });
+
+
+// ====================================================================
+// MINI-JEUX VARIÉS (fini la même barre partout) + PÉTANQUE RÉALISTE
+// ====================================================================
+const CUSTOM_MG = {};
+const mgBox = (prefix, title, desc, inner) => `<div class="space-y-3"><div class="bg-slate-950/80 border border-slate-700 rounded-2xl p-3 text-[11px] text-slate-200"><strong class="text-white">${title}</strong><br>${desc}</div><div id="${prefix}-box">${inner}</div><div id="${prefix}-msg" class="text-xs text-slate-200 min-h-[1.5rem]"></div></div>`;
+const mgStartBtn = prefix => `<button onclick="tmgBegin('${prefix}')" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-3 rounded-2xl text-sm">▶ Commencer</button>`;
+function mgMsg(prefix, t) { const m = document.getElementById(prefix + '-msg'); if (m) m.textContent = t; }
+function customBegin(prefix) {
+    const st = TMG[prefix];
+    if (st.active) return;
+    if (Date.now() < st.cooldownUntil) return showToast(`⏳ Reviens dans ${Math.ceil((st.cooldownUntil - Date.now()) / 1000)} s.`, 'error');
+    if (isInPrison()) return showToast('⛓️ Impossible en prison.', 'error');
+    st.active = true; st.good = 0;
+    CUSTOM_MG[prefix].start();
+}
+function mgFinish(prefix, good) {
+    const st = TMG[prefix];
+    st.active = false;
+    st.cooldownUntil = Date.now() + st.cfg.cooldownMs;
+    const box = document.getElementById(prefix + '-box');
+    if (box && prefix !== 'petanque') box.innerHTML = mgStartBtn(prefix);
+    st.cfg.onDone(good, st.cfg.rounds);
+}
+function mgAlive(prefix) { if (document.getElementById(prefix + '-box')) return true; TMG[prefix].active = false; return false; }
+
+// ---- FERME : cueillette (clique les carottes, évite les vers) ----
+let FARMG = null;
+CUSTOM_MG.farm = { html: (t, d) => mgBox('farm', t, d, mgStartBtn('farm')), start() { FARMG = { n: 0, hits: 0, cell: -1, bad: false, hit: false, t: null }; farmStep(); } };
+function farmStep() {
+    if (!FARMG) return;
+    if (!mgAlive('farm')) { clearTimeout(FARMG.t); FARMG = null; return; }
+    if (FARMG.n >= 12) { const good = Math.min(5, Math.floor(Math.max(0, FARMG.hits) / 2)); FARMG = null; return mgFinish('farm', good); }
+    FARMG.n++; FARMG.cell = Math.floor(Math.random() * 9); FARMG.bad = Math.random() < 0.3; FARMG.hit = false;
+    document.getElementById('farm-box').innerHTML = `<div class="grid grid-cols-3 gap-2">${Array.from({ length: 9 }, (_, i) => `<button onclick="farmHit(${i})" class="h-16 rounded-xl text-3xl bg-amber-950/60 border border-amber-700/50 active:scale-95">${i === FARMG.cell ? (FARMG.bad ? '🐛' : '🥕') : '🟫'}</button>`).join('')}</div>`;
+    mgMsg('farm', `Cueille les 🥕, évite les 🐛 — ${FARMG.n}/12 • récolte ${Math.max(0, FARMG.hits)}`);
+    FARMG.t = setTimeout(farmStep, 800);
+}
+function farmHit(i) {
+    if (!FARMG || FARMG.hit) return;
+    if (i !== FARMG.cell) { FARMG.hits--; return; }
+    FARMG.hit = true; FARMG.hits += FARMG.bad ? -2 : 1;
+}
+
+// ---- VOL À LA TIRE : surveille le passant (vert = prends, rouge = repéré) ----
+let PICKG = null;
+CUSTOM_MG.pickpocket = { html: (t, d) => mgBox('pickpocket', t, d, mgStartBtn('pickpocket')), start() { PICKG = { good: 0, watch: true, end: Date.now() + 25000, t: null }; pickStep(); } };
+function pickStep() {
+    if (!PICKG) return;
+    if (!mgAlive('pickpocket')) { clearTimeout(PICKG.t); PICKG = null; return; }
+    if (Date.now() > PICKG.end) { const g = PICKG.good; PICKG = null; return mgFinish('pickpocket', g); }
+    PICKG.watch = !PICKG.watch;
+    document.getElementById('pickpocket-box').innerHTML = `<div class="text-center text-5xl">${PICKG.watch ? '🧐' : '😎'}</div><div class="text-center text-xs font-bold ${PICKG.watch ? 'text-red-300' : 'text-emerald-300'} mb-2">${PICKG.watch ? '🔴 Il te regarde : ne touche à rien !' : '🟢 Il est distrait : prends le portefeuille !'}</div><button onclick="pickGrab()" class="w-full bg-fuchsia-700 hover:bg-fuchsia-600 text-white font-extrabold py-3 rounded-2xl text-sm">👛 Prendre (${PICKG.good}/4)</button>`;
+    PICKG.t = setTimeout(pickStep, 600 + Math.random() * 900);
+}
+function pickGrab() {
+    if (!PICKG) return;
+    if (PICKG.watch) { const g = PICKG.good; clearTimeout(PICKG.t); PICKG = null; showToast('👀 Repéré !', 'error'); return mgFinish('pickpocket', g); }
+    PICKG.good++;
+    if (PICKG.good >= 4) { clearTimeout(PICKG.t); PICKG = null; mgFinish('pickpocket', 4); }
+}
+
+// ---- CROCHETAGE : mémorise la séquence des goupilles ----
+let LOCKG = null;
+const LOCK_COLORS = ['🔴', '🟢', '🔵', '🟡'];
+CUSTOM_MG.lockpick = { html: (t, d) => mgBox('lockpick', t, d, mgStartBtn('lockpick')), start() {
+    LOCKG = { seq: Array.from({ length: 4 }, () => Math.floor(Math.random() * 4)), input: [], show: -1, t: null };
+    lockShow();
+} };
+function lockPad(active) {
+    return `<div class="grid grid-cols-4 gap-2">${LOCK_COLORS.map((c, i) => `<button ${active ? `onclick="lockPress(${i})"` : 'disabled'} class="h-16 rounded-xl text-3xl bg-slate-900 border ${LOCKG && LOCKG.show === i ? 'border-white bg-slate-700' : 'border-slate-600'}">${c}</button>`).join('')}</div>`;
+}
+function lockShow() {
+    if (!LOCKG) return;
+    if (!mgAlive('lockpick')) { clearTimeout(LOCKG.t); LOCKG = null; return; }
+    LOCKG.step = (LOCKG.step === undefined ? -1 : LOCKG.step) + 1;
+    if (LOCKG.step >= LOCKG.seq.length * 2) { LOCKG.show = -1; document.getElementById('lockpick-box').innerHTML = lockPad(true); mgMsg('lockpick', 'À toi : reproduis la séquence !'); return; }
+    LOCKG.show = LOCKG.step % 2 === 0 ? LOCKG.seq[LOCKG.step / 2] : -1;
+    document.getElementById('lockpick-box').innerHTML = lockPad(false);
+    mgMsg('lockpick', 'Mémorise la séquence…');
+    LOCKG.t = setTimeout(lockShow, LOCKG.step % 2 === 0 ? 550 : 200);
+}
+function lockPress(i) {
+    if (!LOCKG) return;
+    LOCKG.input.push(i);
+    const k = LOCKG.input.length - 1;
+    if (LOCKG.input[k] !== LOCKG.seq[k]) { LOCKG = null; return mgFinish('lockpick', 0); }
+    if (LOCKG.input.length >= LOCKG.seq.length) { LOCKG = null; mgFinish('lockpick', 3); }
+}
+
+// ---- PÉTANQUE : terrain en gravier, angle puis puissance, 3 boules ----
+let PETG = null, PETBG = null;
+const PET_W = 320, PET_H = 420, PET_START = { x: 160, y: 392 };
+CUSTOM_MG.petanque = { html: () => `<div class="space-y-3"><div class="bg-slate-950/80 border border-slate-700 rounded-2xl p-3 text-[11px] text-slate-200"><strong class="text-white">🎯 Pétanque</strong><br>1er clic : fixe l’angle. 2e clic : fixe la puissance. Une boule à moins de 38 px du cochonnet est bonne. 3 boules, 2 bonnes pour gagner.</div><canvas id="pet-canvas" width="${PET_W}" height="${PET_H}" class="block mx-auto w-full max-w-[320px] rounded-2xl border border-slate-600"></canvas><div id="petanque-msg" class="text-xs text-slate-200 min-h-[1.5rem]"></div><button id="petanque-btn" onclick="petBtn()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-3 rounded-2xl text-sm">▶ Commencer</button><div id="petanque-box" class="hidden"></div></div>${(setTimeout(petDraw, 30), '')}`, start() { petInit(); } };
+function petBg() {
+    if (PETBG) return PETBG;
+    const c = document.createElement('canvas'); c.width = PET_W; c.height = PET_H;
+    const x = c.getContext('2d');
+    x.fillStyle = '#c9b58b'; x.fillRect(0, 0, PET_W, PET_H);
+    for (let i = 0; i < 2600; i++) { x.fillStyle = ['#b49a6a', '#d8c79d', '#a58a5a', '#e2d5b1'][i % 4]; x.fillRect(Math.random() * PET_W, Math.random() * PET_H, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+    x.strokeStyle = '#7c5a2b'; x.lineWidth = 10; x.strokeRect(5, 5, PET_W - 10, PET_H - 10);
+    x.strokeStyle = 'rgba(255,255,255,0.75)'; x.lineWidth = 2;
+    x.beginPath(); x.arc(PET_START.x, PET_START.y + 8, 20, 0, Math.PI * 2); x.stroke();
+    x.beginPath(); x.moveTo(30, 40); x.lineTo(PET_W - 30, 40); x.stroke();
+    return (PETBG = c);
+}
+function petBall(ctx, x, y, r, col) {
+    const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r);
+    g.addColorStop(0, '#f8fafc'); g.addColorStop(1, col);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x + 2, y + 3, r, r * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+}
+function petDraw() {
+    const cv = document.getElementById('pet-canvas');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    ctx.drawImage(petBg(), 0, 0);
+    if (!PETG) { petBall(ctx, 160, 120, 5, '#f97316'); petBall(ctx, 160, PET_START.y, 11, '#64748b'); return; }
+    petBall(ctx, PETG.coch.x, PETG.coch.y, 5, '#f97316');
+    PETG.balls.forEach(b => petBall(ctx, b.x, b.y, 11, b.d < 38 ? '#16a34a' : '#64748b'));
+    if (PETG.anim) { const a = PETG.anim, k = Math.min(1, (performance.now() - a.t0) / 700), e = 1 - Math.pow(1 - k, 3); petBall(ctx, PET_START.x + (a.x - PET_START.x) * e, PET_START.y + (a.y - PET_START.y) * e, 11 + 4 * Math.sin(k * Math.PI), '#64748b'); return; }
+    const now = performance.now();
+    if (PETG.phase === 'angle') PETG.a = Math.sin(now / 450) * 0.5;
+    else PETG.p = 0.5 + 0.5 * Math.sin(now / 380 - Math.PI / 2);
+    const len = PETG.phase === 'angle' ? 90 : 90 + PETG.p * 260;
+    ctx.strokeStyle = PETG.phase === 'angle' ? '#fde047' : '#f87171'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.moveTo(PET_START.x, PET_START.y); ctx.lineTo(PET_START.x + Math.sin(PETG.a) * len, PET_START.y - Math.cos(PETG.a) * len); ctx.stroke(); ctx.setLineDash([]);
+    petBall(ctx, PET_START.x, PET_START.y, 11, '#64748b');
+    ctx.fillStyle = 'rgba(15,23,42,0.8)'; ctx.fillRect(10, 60, 10, 300);
+    ctx.fillStyle = PETG.phase === 'power' ? '#f87171' : '#475569'; const ph = (PETG.phase === 'power' ? PETG.p : 0) * 300; ctx.fillRect(10, 360 - ph, 10, ph);
+}
+function petLoop() {
+    if (!PETG) return;
+    if (!document.getElementById('pet-canvas')) { PETG = null; TMG.petanque.active = false; return; }
+    petDraw();
+    requestAnimationFrame(petLoop);
+}
+function petInit() {
+    PETG = { coch: { x: 110 + Math.random() * 100, y: 70 + Math.random() * 90 }, balls: [], phase: 'angle', a: 0, p: 0, anim: null };
+    const b = document.getElementById('petanque-btn'); if (b) b.textContent = '🎯 Fixer l’angle';
+    mgMsg('petanque', 'Boule 1/3 — fixe l’angle');
+    petLoop();
+}
+function petBtn() {
+    if (!PETG) return tmgBegin('petanque');
+    if (PETG.anim) return;
+    const btn = document.getElementById('petanque-btn');
+    if (PETG.phase === 'angle') { PETG.phase = 'power'; if (btn) btn.textContent = '💪 Lancer !'; return; }
+    const R = 80 + PETG.p * 300, a = PETG.a + (Math.random() - 0.5) * 0.03, r2 = R + (Math.random() - 0.5) * 8;
+    const x = Math.max(16, Math.min(PET_W - 16, PET_START.x + Math.sin(a) * r2)), y = Math.max(16, PET_START.y - Math.cos(a) * r2);
+    PETG.anim = { x, y, t0: performance.now() };
+    setTimeout(() => {
+        if (!PETG) return;
+        const d = Math.hypot(x - PETG.coch.x, y - PETG.coch.y);
+        PETG.balls.push({ x, y, d });
+        PETG.anim = null; PETG.phase = 'angle';
+        mgMsg('petanque', `Boule ${PETG.balls.length} : à ${Math.round(d)} px du cochonnet ${d < 38 ? '✅' : '❌'}`);
+        if (PETG.balls.length >= 3) {
+            const good = PETG.balls.filter(b => b.d < 38).length;
+            petDraw(); PETG = null;
+            if (btn) btn.textContent = '▶ Recommencer';
+            mgFinish('petanque', good);
+        } else if (btn) btn.textContent = `🎯 Boule ${PETG.balls.length + 1}/3 : fixer l’angle`;
+    }, 720);
+}
+function buildPetanqueTerrain(sp) {
+    const tex = makeCanvasTexture(256, 170, (ctx, w, h) => {
+        ctx.fillStyle = '#c9b58b'; ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 1400; i++) { ctx.fillStyle = ['#b49a6a', '#d8c79d', '#a58a5a', '#e2d5b1'][i % 4]; ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 3; ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.beginPath(); ctx.arc(w / 2, h - 26, 14, 0, Math.PI * 2); ctx.stroke();
+    });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(12, 8), new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(sp.x, 0.28, sp.z); ground.receiveShadow = true; exteriorGroup.add(ground);
+    const wood = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.9 });
+    [[0, -4.05, 12.4, 0.25], [0, 4.05, 12.4, 0.25]].forEach(([dx, dz, w, d]) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, 0.3, d), wood); b.position.set(sp.x + dx, 0.38, sp.z + dz); exteriorGroup.add(b); });
+    [-6.05, 6.05].forEach(dx => { const b = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.3, 8.3), wood); b.position.set(sp.x + dx, 0.38, sp.z); exteriorGroup.add(b); });
+    const steel = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.9, roughness: 0.25 });
+    [[-2.5, 0.8], [-1.2, -0.4], [0.6, 1.4], [1.8, -1.1], [3.0, 0.3], [-3.6, -1.6]].forEach(([dx, dz]) => { const b = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 14), steel); b.position.set(sp.x + dx, 0.5, sp.z + dz); b.castShadow = true; exteriorGroup.add(b); });
+    const coch = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 }));
+    coch.position.set(sp.x + 0.2, 0.38, sp.z - 0.5); exteriorGroup.add(coch);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.1, 0.6), wood); seat.position.set(sp.x, 0.75, sp.z + 5); exteriorGroup.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.6, 0.08), wood); back.position.set(sp.x, 1.1, sp.z + 5.3); exteriorGroup.add(back);
+    [-1, 1].forEach(sg => { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.5), wood); leg.position.set(sp.x + sg * 1.1, 0.5, sp.z + 5); exteriorGroup.add(leg); });
+}
+
+// ====================================================================
+// ÉVÉNEMENTS DE VILLE (communs à tous : calculés depuis l'horloge partagée)
+// ====================================================================
+const CITY_EVENTS = {
+    festival: { icon: '🎪', name: 'Festival de Lucky Town', desc: '+20 % sur les revenus business' },
+    greve:    { icon: '✊', name: 'Grève générale',          desc: '-30 % sur les salaires' },
+    braderie: { icon: '🏷️', name: 'Braderie géante',         desc: '-25 % sur les menus et achats concernés' }
+};
+function currentCityEvent() {
+    const d = getGameClock().dayIdx, period = Math.floor(d / 4), h = hashStr('ev|' + period);
+    if (h % 100 >= 65 || d - period * 4 > 1) return null;
+    return ['festival', 'greve', 'braderie'][(h >>> 8) % 3];
+}
+const eventSalaryMult = () => (currentCityEvent() === 'greve' ? 0.7 : 1);
+const eventBizMult = () => (currentCityEvent() === 'festival' ? 1.2 : 1);
+const eventShopMult = () => (currentCityEvent() === 'braderie' ? 0.75 : 1);
+
+// ====================================================================
+// CARRIÈRES & DIPLÔMES (Université de la Mairie)
+// ====================================================================
+const DIPLOMAS = {
+    licence:  { name: '🎓 Licence',  cost: 20000,  days: 1, req: null },
+    master:   { name: '📘 Master',   cost: 120000, days: 2, req: 'licence' },
+    doctorat: { name: '🏅 Doctorat', cost: 600000, days: 3, req: 'master' }
+};
+const CAREERS = [
+    { id: 'compta',  dip: 'licence',  title: '📊 Comptable',          pay: 12000 },
+    { id: 'dev',     dip: 'licence',  title: '💻 Développeur',        pay: 18000 },
+    { id: 'prof',    dip: 'licence',  title: '🧑‍🏫 Professeur',        pay: 15000 },
+    { id: 'ing',     dip: 'master',   title: '🏗️ Ingénieur',          pay: 45000 },
+    { id: 'avocat',  dip: 'master',   title: '⚖️ Avocat d’affaires',  pay: 60000 },
+    { id: 'consult', dip: 'master',   title: '📈 Consultant',         pay: 75000 },
+    { id: 'medecin', dip: 'doctorat', title: '🩺 Médecin',            pay: 150000 },
+    { id: 'cherch',  dip: 'doctorat', title: '🔬 Chercheur',          pay: 200000 },
+    { id: 'chir',    dip: 'doctorat', title: '🫀 Chirurgien',         pay: 250000 }
+];
+function careerPay() {
+    ensureExt();
+    const c = CAREERS.find(x => x.id === playerState.career);
+    return c && playerState.edu.done.includes(c.dip) ? c.pay : 0;
+}
+function startStudy(id) {
+    ensureExt();
+    const d = DIPLOMAS[id], e = playerState.edu;
+    if (!d || e.done.includes(id)) return;
+    if (e.studying) return showToast('📚 Tu étudies déjà.', 'error');
+    if (d.req && !e.done.includes(d.req)) return showToast('📚 Il te faut le diplôme précédent.', 'error');
+    if (playerState.money < d.cost) return showToast(`❌ Il te faut ${fmtNum(d.cost)} € !`, 'error');
+    playerState.money -= d.cost;
+    e.studying = { id: id, until: Date.now() + d.days * GAME_DAY_MS };
+    playSound('click'); updateHUD(); saveGame(true);
+    showToast(`📚 Inscription validée : ${d.name} dans ${d.days} jour(s) de jeu.`, 'success');
+    renderActivityBody();
+}
+function chooseCareer(id) {
+    ensureExt();
+    const c = CAREERS.find(x => x.id === id);
+    if (!c || !playerState.edu.done.includes(c.dip)) return showToast('🎓 Diplôme requis.', 'error');
+    playerState.career = id; saveGame(true);
+    showToast(`💼 Nouveau métier : ${c.title} (+${fmtNum(c.pay)} €/jour)`, 'success');
+    renderActivityBody();
+}
+function renderEcoleHTML() {
+    ensureExt();
+    const e = playerState.edu;
+    const dips = Object.keys(DIPLOMAS).map(id => {
+        const d = DIPLOMAS[id], done = e.done.includes(id), cur = e.studying && e.studying.id === id;
+        const right = done ? '<span class="text-xs font-bold text-emerald-300">✅ Obtenu</span>' : cur ? `<span class="text-xs font-bold text-sky-300">📚 ${Math.max(0, Math.ceil((e.studying.until - Date.now()) / 60000))} min</span>` : `<button onclick="startStudy('${id}')" class="${btnCls}">${fmtNum(d.cost)} €</button>`;
+        return `<div class="${cardCls}"><div><div class="font-bold text-sm text-white">${d.name}</div><div class="text-[11px] text-slate-400">${d.days} jour(s) de jeu${d.req ? ' • ' + DIPLOMAS[d.req].name + ' requis' : ''}</div></div>${right}</div>`;
+    }).join('');
+    const jobs = CAREERS.map(c => {
+        const ok = e.done.includes(c.dip), on = playerState.career === c.id;
+        return `<div class="${cardCls}"><div><div class="font-bold text-sm text-white">${c.title}</div><div class="text-[11px] text-slate-400">${DIPLOMAS[c.dip].name} • +${fmtNum(c.pay)} €/jour</div></div>${on ? '<span class="text-xs font-bold text-emerald-300">✅ Actuel</span>' : `<button ${ok ? '' : 'disabled'} onclick="chooseCareer('${c.id}')" class="${btnCls} ${ok ? '' : 'opacity-40'}">${ok ? 'Choisir' : '🔒'}</button>`}</div>`;
+    }).join('');
+    return `<div class="space-y-3"><div class="bg-sky-950/40 border border-sky-400/40 rounded-xl p-3 text-xs text-sky-100">🎓 <strong>Université :</strong> passe des diplômes pour débloquer de nouveaux métiers très bien payés. Le salaire de carrière s’ajoute à ta paie quotidienne.</div><div class="text-xs font-bold text-slate-300">Diplômes</div>${dips}<div class="text-xs font-bold text-slate-300">Carrières</div>${jobs}</div>`;
+}
+
+// ====================================================================
+// ANIMAL DE COMPAGNIE + SOIRÉES À LA MAISON
+// ====================================================================
+const COMPANIONS = [
+    { id: 'hamster',   icon: '🐹', name: 'Hamster',   price: 800,  moral: 2, color: 0xd6a36b, size: 0.22 },
+    { id: 'chat',      icon: '🐱', name: 'Chat',      price: 2500, moral: 4, color: 0x6b7280, size: 0.32 },
+    { id: 'chien',     icon: '🐶', name: 'Chien',     price: 4000, moral: 6, color: 0xb45309, size: 0.45 },
+    { id: 'perroquet', icon: '🦜', name: 'Perroquet', price: 6000, moral: 8, color: 0x22c55e, size: 0.28 }
+];
+const PARTIES = [
+    { id: 'apero',  name: '🍻 Apéro entre potes',   price: 3000,  moral: 10, pop: 1 },
+    { id: 'grosse', name: '🎉 Grosse soirée',        price: 15000, moral: 25, pop: 3 },
+    { id: 'vip',    name: '🍾 Soirée VIP avec DJ',   price: 60000, moral: 50, pop: 6 }
+];
+function chatSay(text) {
+    chatHistory.push({ name: playerState.name, text }); chatHistory = chatHistory.slice(-20); renderChatBox();
+    if (window.RoomLink) window.RoomLink.sendChatMessage(text);
+    if (window.FirebaseBridge && window.FirebaseBridge.ready) window.FirebaseBridge.sendChat(playerState.roomCode, playerState.name, text);
+}
+function adoptCompanion(id) {
+    ensureExt();
+    const c = COMPANIONS.find(x => x.id === id);
+    if (!c || playerState.companion === id) return;
+    if (playerState.money < c.price) return showToast(`❌ Il te faut ${fmtNum(c.price)} € !`, 'error');
+    playerState.money -= c.price; playerState.companion = id;
+    playSound('win'); updateHUD(); saveGame(true);
+    showToast(`${c.icon} ${c.name} adopté ! Il te suit partout.`, 'success');
+    renderActivityBody();
+}
+function companionDaily() {
+    ensureExt();
+    const c = COMPANIONS.find(x => x.id === playerState.companion);
+    if (c) playerState.happiness = Math.min(100, (playerState.happiness ?? 50) + c.moral);
+}
+function throwParty(id) {
+    ensureExt();
+    const p = PARTIES.find(x => x.id === id), clk = getGameClock();
+    if (!p) return;
+    if (playerState.lastPartyDay === clk.dayIdx) return showToast('🎉 Une seule soirée par jour de jeu.', 'error');
+    if (playerState.money < p.price) return showToast(`❌ Il te faut ${fmtNum(p.price)} € !`, 'error');
+    const guests = Object.keys(remotePlayers).length;
+    playerState.money -= p.price; playerState.lastPartyDay = clk.dayIdx;
+    playerState.happiness = Math.min(100, (playerState.happiness ?? 50) + p.moral + guests * 2);
+    playerState.popularity = Math.min(100, (playerState.popularity ?? 10) + p.pop);
+    playSound('win'); updateHUD(); saveGame(true);
+    chatSay(`🎉 organise « ${p.name.replace(/^\S+\s/, '')} » chez lui, venez nombreux !`);
+    showToast(`🎉 Soirée réussie ! +${p.moral + guests * 2}% Moral, +${p.pop}% popularité${guests ? ` (${guests} pote(s) en ligne invité(s))` : ''}.`, 'success');
+    renderActivityBody();
+}
+function renderCompanionHTML() {
+    ensureExt();
+    return `<div class="space-y-3"><div class="bg-pink-950/40 border border-pink-400/40 rounded-xl p-3 text-xs text-pink-100">🐾 Un compagnon te suit partout et te remonte le moral chaque jour. Un seul à la fois (en adopter un autre remplace l’ancien).</div>${COMPANIONS.map(c => `<div class="${cardCls}"><div><div class="font-bold text-sm text-white">${c.icon} ${c.name}</div><div class="text-[11px] text-slate-400">+${c.moral}% Moral par jour</div></div>${playerState.companion === c.id ? '<span class="text-xs font-bold text-emerald-300">✅ Adopté</span>' : `<button onclick="adoptCompanion('${c.id}')" class="${btnCls}">${fmtNum(c.price)} €</button>`}</div>`).join('')}</div>`;
+}
+function renderPartyHTML() {
+    ensureExt();
+    const done = playerState.lastPartyDay === getGameClock().dayIdx;
+    return `<div class="space-y-3"><div class="bg-yellow-950/40 border border-yellow-400/40 rounded-xl p-3 text-xs text-yellow-100">🎉 Invite les potes à la maison : moral et popularité en hausse, et chaque joueur en ligne ajoute un bonus. Une soirée par jour de jeu.${done ? '<br>⏳ Soirée déjà organisée aujourd’hui.' : ''}</div>${PARTIES.map(p => `<div class="${cardCls}"><div><div class="font-bold text-sm text-white">${p.name}</div><div class="text-[11px] text-slate-400">+${p.moral}% Moral • +${p.pop}% popularité</div></div><button ${done ? 'disabled' : ''} onclick="throwParty('${p.id}')" class="${btnCls} ${done ? 'opacity-40' : ''}">${fmtNum(p.price)} €</button></div>`).join('')}</div>`;
+}
+
+// ---- Compagnon qui suit le joueur + badge événement + fin d'études ----
+let companionMesh = null, companionMeshId = null;
+function companionLoop() {
+    requestAnimationFrame(companionLoop);
+    try {
+        const id = playerState.companion, c = COMPANIONS.find(x => x.id === id);
+        if (typeof scene === 'undefined' || !scene) return;
+        if (companionMeshId !== id) {
+            if (companionMesh) { scene.remove(companionMesh); companionMesh = null; }
+            companionMeshId = id;
+            if (c) {
+                const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: c.color, roughness: 0.8 });
+                const body = new THREE.Mesh(new THREE.BoxGeometry(c.size * 1.5, c.size, c.size), m); body.position.y = c.size * 0.6;
+                const head = new THREE.Mesh(new THREE.SphereGeometry(c.size * 0.45, 10, 10), m); head.position.set(0, c.size * 0.95, c.size * 0.7);
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(c.size * 0.07, 6, 6), new THREE.MeshBasicMaterial({ color: 0x111827 })); eye.position.set(c.size * 0.15, c.size * 1.05, c.size * 1.1);
+                g.add(body, head, eye); g.position.set(playerState.pos.x - 1, 0.25, playerState.pos.z - 1.5);
+                scene.add(g); companionMesh = g;
+            }
+        }
+        if (!companionMesh) return;
+        companionMesh.visible = !playerState.currentBuilding;
+        const yaw = playerState.yaw || 0, tx = playerState.pos.x - Math.sin(yaw) * 1.6 + Math.cos(yaw) * 0.6, tz = playerState.pos.z - Math.cos(yaw) * 1.6 - Math.sin(yaw) * 0.6;
+        companionMesh.position.x += (tx - companionMesh.position.x) * 0.08;
+        companionMesh.position.z += (tz - companionMesh.position.z) * 0.08;
+        companionMesh.rotation.y = yaw;
+    } catch (e) { /* ne jamais bloquer le rendu */ }
+}
+requestAnimationFrame(companionLoop);
+let lastEventKey = undefined;
+function extraTick() {
+    try {
+        ensureExt();
+        const e = playerState.edu;
+        if (e.studying && Date.now() >= e.studying.until) {
+            e.done.push(e.studying.id);
+            showToast(`🎓 Diplôme obtenu : ${DIPLOMAS[e.studying.id].name} ! De nouveaux métiers sont disponibles.`, 'success');
+            e.studying = null; saveGame(true);
+        }
+        const ev = currentCityEvent();
+        let badge = document.getElementById('city-event-badge');
+        if (!badge) {
+            badge = document.createElement('div');
+            badge.id = 'city-event-badge';
+            badge.className = 'fixed top-16 left-1/2 -translate-x-1/2 z-30 hidden bg-fuchsia-900/90 border border-fuchsia-300/70 rounded-full px-4 py-1 text-[11px] font-bold text-white pointer-events-none';
+            document.body.appendChild(badge);
+        }
+        badge.classList.toggle('hidden', !ev);
+        if (ev) badge.textContent = `${CITY_EVENTS[ev].icon} ${CITY_EVENTS[ev].name} : ${CITY_EVENTS[ev].desc}`;
+        if (ev !== lastEventKey) {
+            if (lastEventKey !== undefined && ev) showToast(`${CITY_EVENTS[ev].icon} ${CITY_EVENTS[ev].name} ! ${CITY_EVENTS[ev].desc}`, 'info');
+            lastEventKey = ev;
+        }
+    } catch (err) { /* ne jamais bloquer le jeu */ }
+}
+setInterval(extraTick, 1000);
 
 // --- PÉTANQUE JOUEUR CONTRE JOUEUR (mise) ---
 // L'hôte joue ses 3 lancers et publie son score. Un autre joueur du salon joue ensuite ses 3 lancers.
@@ -12393,7 +13430,11 @@ function startInterimJobByIdx(idx) {
     const jobs = [
         { name: '📦 Mini-Jeu : Livreur Express', pay: 42, energy: 15 },
         { name: '🍸 Mini-Jeu : Tri Colis VIP', pay: 80, energy: 25 },
-        { name: '💻 Mini-Jeu : Logistique Express', pay: 145, energy: 35 }
+        { name: '💻 Mini-Jeu : Logistique Express', pay: 145, energy: 35 },
+{ name: '🚚 Mini-Jeu : Déménageur', pay: 60, energy: 20 },
+            { name: '🍕 Mini-Jeu : Livreur de pizzas', pay: 55, energy: 18 },
+            { name: '🧹 Mini-Jeu : Nettoyeur de rues', pay: 30, energy: 10 },
+            { name: '📸 Mini-Jeu : Photographe de mariage', pay: 110, energy: 30 }
     ];
     const j = jobs[idx];
     if (j) startWorkMiniGame('interim', j.name, j.pay, j.energy);
@@ -12689,7 +13730,7 @@ function updateHUDNow() {
             alertBar.classList.remove('hidden');
             alertBar.innerHTML = `
                 <div class="bg-amber-950/95 border-2 border-amber-400 px-4 py-1.5 rounded-2xl shadow-2xl text-xs font-bold text-amber-100 flex items-center gap-2.5">
-                    <span>${playerState.activeInjury.icon} ${playerState.activeInjury.name} (-1% Vie/5s)</span>
+                    <span>${playerState.activeInjury.icon} ${playerState.activeInjury.name} (-1% Vie/10s)</span>
                     <button onclick="healActiveInjuryDirect()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-2.5 py-1 rounded-xl text-[11px]">
                         Soigner (${playerState.activeInjury.healCost} €)
                     </button>
@@ -12703,16 +13744,18 @@ function updateHUDNow() {
 
 // Paie du jour : salaire + business + intérêts bancaires (Lucia est versée sur le Compte Famille)
 // Salaire : 1 + pourcentage (ex. +50 % -> x1,5 ; -100 % -> 0 ; -300 % -> salaire négatif)
-function salaryMult() { return 1 + (playerState.salaryPct || 0) / 100; }
+function salaryMult() { return (1 + (playerState.salaryPct || 0) / 100) * eventSalaryMult(); }
 function payDailyIncome() {
     const lucia = getLuciaPerSec() * DAY_SEC;
     if (lucia > 0) setAccBal('famille', Math.min(5000000, getAccBal('famille') + lucia));
-    const salary = playerState.passiveIncome * DAY_SEC * salaryMult(), biz = getLevelIncomePerSec() * DAY_SEC, bank = applyBankInterest();
-    const total = Math.round(salary + biz + bank);
+    const salary = playerState.passiveIncome * DAY_SEC * salaryMult(), biz = getLevelIncomePerSec() * DAY_SEC * eventBizMult(), bank = applyBankInterest();
+    const career = careerPay() * salaryMult();
+    companionDaily();
+    const total = Math.round(salary + biz + bank + career);
     if (total === 0) return;
     playerState.money = Math.max(0, playerState.money + total);
     if (total > 0) playerState.totalEarned = (playerState.totalEarned || 0) + total;
-    showToast(`💶 Paie du jour : ${total > 0 ? '+' : ''}${fmtEur(total)} € (salaire & famille ${fmtEur(salary)} • business ${fmtEur(biz)} • intérêts ${fmtEur(bank)})`, 'success');
+    showToast(`💶 Paie du jour : ${total > 0 ? '+' : ''}${fmtEur(total)} € (salaire & famille ${fmtEur(salary)} • business ${fmtEur(biz)} • intérêts ${fmtEur(bank)}${career > 0 ? ` • carrière ${fmtEur(career)}` : ''})`, 'success');
 }
 
 // Revenus passifs + Règlement jeux synchronisés + Événements de vie (1s)
@@ -12784,9 +13827,12 @@ setInterval(() => {
         playerState.health = Math.min(100, playerState.health + 2);
     }
 
-    if (playerState.activeInjury && Math.floor(Date.now() / 1000) % 5 === 0) {
-        playerState.health = Math.max(0, playerState.health - 1);
-        if (playerState.health <= 0) checkPlayerDeath();
+    if (playerState.activeInjury && Math.floor(Date.now() / 1000) % 10 === 0) {
+        playerState.health = Math.max(10, playerState.health - 1); // une maladie ne tue plus : la santé ne descend pas sous 10 %
+    }
+    if (playerState.activeInjury && playerState.activeInjury.selfHealAt && Date.now() >= playerState.activeInjury.selfHealAt) {
+        showToast(`🍵 ${playerState.activeInjury.name} est passé tout seul.`, 'success');
+        playerState.activeInjury = null; updateHUD(); saveGame(true);
     }
 
     if (playerState.currentBuilding === 'druglab' && Math.floor(Date.now() / 1000) % 4 === 0) {
@@ -12832,7 +13878,7 @@ setInterval(() => {
         }
     }
 
-    if (!playerState.activeInjury && now - (playerState.lastInjuryAt || 0) >= 300000 + (personalOffsetMs % 20000)) {
+    if (!playerState.activeInjury && (playerState.totalEarned || 0) >= 1500 && now - (playerState.lastInjuryAt || 0) >= 600000 + (personalOffsetMs % 20000)) {
         playerState.lastInjuryAt = now;
         const eventModalOpen = !document.getElementById('event-modal')?.classList.contains('hidden');
         if (!eventModalOpen && Math.random() < 0.33) {
@@ -12875,6 +13921,10 @@ function ensureExt() {
     ensureSpendTracker();
     if (!p.teams) p.teams = { chosen: {}, lastDrawWeek: -1, last: {}, won: {} };
     if (!p.teams.won) p.teams.won = {};
+    if (!p.edu) p.edu = { done: [], studying: null };
+    if (p.career === undefined) p.career = null;
+    if (p.companion === undefined) p.companion = null;
+    if (typeof p.lastPartyDay !== 'number') p.lastPartyDay = -1;
 }
 const weekIdxOf = d => Math.floor(d / 7);
 const isCar = () => !!CAR_FUEL_RATE[playerState.vehicle];
@@ -12945,7 +13995,7 @@ function alcoholStatusHtml() {
     else if (g < alcState.tolerance) txt = '🥴 Ça commence à tanguer…';
     else if (g < alcState.comaAt - 1) txt = '🤮 Complètement bourré !';
     else txt = '☠️ Danger : coma éthylique imminent !';
-    const mins = Math.max(1, Math.round((22.2 * (g + g * g / 12)) / 60));
+    const mins = Math.max(1, Math.round((6.7 * (g + g * g / 12)) / 60));
     const eta = g >= 0.5 ? ` • ≈ ${mins} min pour redescendre` : '';
     return `${txt} <span class="text-amber-200/80 font-normal">• ${g.toFixed(1)} verre(s) dans le sang${eta}</span>`;
 }
@@ -13008,9 +14058,9 @@ function sendToHospital() {
 }
 
 function hospitalTick() {
-    // élimination de l'alcool : 1 verre toutes les ~22 s à faible dose
+    // élimination de l'alcool : 1 verre toutes les ~7 s à faible dose (x3,3 plus rapide)
     if (alcState.glasses > 0) {
-        alcState.glasses = Math.max(0, alcState.glasses - 0.3 * 0.045 / (1 + alcState.glasses / 6));
+        alcState.glasses = Math.max(0, alcState.glasses - 1.0 * 0.045 / (1 + alcState.glasses / 6));
         if (alcState.glasses >= alcState.tolerance) {
             drunkState = { level: Math.min(5.5, 3 + (alcState.glasses - alcState.tolerance) * 0.7), until: Date.now() + 2500, inv: true };
         }
