@@ -1951,7 +1951,7 @@ function ensureSpendTracker() {
         }
     });
 }
-'repayLoan', 'takeLoan', 'tradeStock', 'bankMove', 'vaultAction', 'payDailyIncome', 'collectBuildingDay', 'checkPlayerDeath', 'resolveThiefDemand', 'attemptBankHeist'.forEach(name => {
+['repayLoan', 'takeLoan', 'tradeStock', 'bankMove', 'vaultAction', 'payDailyIncome', 'collectBuildingDay', 'checkPlayerDeath', 'resolveThiefDemand', 'attemptBankHeist'].forEach(name => {
     const f = window[name];
     if (typeof f !== 'function') return;
     window[name] = function () { return noSpend(() => f.apply(this, arguments)); };
