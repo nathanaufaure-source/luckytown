@@ -680,7 +680,7 @@ window.RoomLink = {
             },
             lastRoosterResult: this.lastOutgoingRoosterMatch || null,
             lastChat: this.lastOutgoingChat || null,
-            civic: playerState.civic ? { vote: playerState.civic.vote, mayors: playerState.civic.mayors, decision: playerState.civic.decision } : null,
+            civic: playerState.civic ? { vote: playerState.civic.vote, mayors: playerState.civic.mayors, decision: playerState.civic.decision, spend: playerState.civic.spend || {} } : null,
             lotto: playerState.lotto ? { tickets: playerState.lotto.tickets, jackpot: playerState.lotto.jackpot, lastDraw: playerState.lotto.lastDraw } : null,
             patrimoine: getPatrimoine(),
             fishRecords: (playerState.fishing && playerState.fishing.records) || {},
@@ -1846,7 +1846,7 @@ const BUILDINGS = [
     {
         id: 'mairie',
         name: 'Mairie',
-        tag: 'Élection chaque dimanche • Décision du maire • Maire payé 30 000 €/jour',
+        tag: 'Élection chaque dimanche • Décision du maire • Le maire touche 7,5 % des dépenses de la ville chaque jour',
         icon: '🏛️',
         color: '#60a5fa',
         hex: 0x1e40af,
@@ -1921,7 +1921,70 @@ const LIFE_INSURANCE_PLANS = [
 const DAY_SEC = 5 * 60;
 // RÈGLE D'ÉQUILIBRAGE : chaque palier passif rapporte STEP_ROI x son prix PAR JOUR (0,35 = remboursé en moins de 3 jours de jeu, ~24 min réelles)
 const STEP_ROI = 0.20;
-const MAYOR_DAILY_PAY = 30000; // salaire du maire (€/jour de jeu)
+const MAYOR_CUT = 0.075; // le maire touche 7,5 % de l'argent dépensé en ville chaque jour (hors prêts et bourse)
+
+// ---------- SUIVI DES DÉPENSES DE LA VILLE ----------
+// Chaque baisse de cash est comptée comme une dépense du jour, sauf prêts, bourse, virements bancaires,
+// paie du jour, vol, mort et saisie (ce ne sont pas des achats en ville).
+let _spendExempt = 0;
+function noSpend(fn) { _spendExempt++; try { return fn(); } finally { _spendExempt--; } }
+function recordCitySpend(amount) {
+    if (!(amount > 0)) return;
+    ensureExt();
+    const c = playerState.civic, day = getGameClock().dayIdx;
+    if (!c.spend) c.spend = {};
+    const k = 'd' + day;
+    c.spend[k] = Math.round(((c.spend[k] || 0) + amount) * 100) / 100;
+    Object.keys(c.spend).forEach(key => { if (Number(key.slice(1)) < day - 3) delete c.spend[key]; });
+}
+function ensureSpendTracker() {
+    const p = playerState;
+    const d = Object.getOwnPropertyDescriptor(p, 'money');
+    if (!d || d.get) return;
+    let val = d.value;
+    Object.defineProperty(p, 'money', {
+        enumerable: true, configurable: true,
+        get() { return val; },
+        set(v) {
+            if (typeof v === 'number' && typeof val === 'number' && v < val && !_spendExempt) recordCitySpend(val - v);
+            val = v;
+        }
+    });
+}
+'repayLoan', 'takeLoan', 'tradeStock', 'bankMove', 'vaultAction', 'payDailyIncome', 'collectBuildingDay', 'checkPlayerDeath', 'resolveThiefDemand', 'attemptBankHeist'.forEach(name => {
+    const f = window[name];
+    if (typeof f !== 'function') return;
+    window[name] = function () { return noSpend(() => f.apply(this, arguments)); };
+});
+function citySpendForDay(day) {
+    const k = 'd' + day;
+    let t = 0;
+    const add = c => { if (c && c.spend && Number(c.spend[k])) t += Number(c.spend[k]); };
+    add(playerState.civic);
+    Object.values(remotePlayers).forEach(r => add(r.civic));
+    return t;
+}
+// Versement au maire de la veille, un peu après minuit (le temps de recevoir les dépenses des autres joueurs)
+function settleMayorCut(day) {
+    ensureExt();
+    const c = playerState.civic;
+    if (c.mayorPaidDay >= day) return;
+    if (c.mayors[weekIdxOf(day)] !== playerState.name) return;
+    c.mayorPaidDay = day;
+    const total = citySpendForDay(day), cut = Math.round(total * MAYOR_CUT);
+    if (cut <= 0) return showToast('🏛️ Part du maire : personne n’a rien dépensé en ville hier.', 'info');
+    playerState.money += cut;
+    playerState.totalEarned = (playerState.totalEarned || 0) + cut;
+    showToast(`🏛️ Part du maire : 7,5 % de ${fmtEur(total)} € dépensés en ville hier = +${fmtEur(cut)} €`, 'success');
+    try { playSound('coin'); } catch (e) {}
+    updateHUD(); saveGame(true);
+}
+function mayorCutInfoHTML() {
+    ensureExt();
+    const day = getGameClock().dayIdx;
+    const today = citySpendForDay(day), yest = citySpendForDay(day - 1);
+    return `<div class="mt-2 text-[11px] text-slate-300">🏙️ Dépenses en ville — aujourd’hui : <strong>${fmtEur(Math.round(today))} €</strong> (part du maire ${fmtEur(Math.round(today * MAYOR_CUT))} €) • hier : <strong>${fmtEur(Math.round(yest))} €</strong></div>`;
+}
 const fmtEur = n => Math.round(n).toLocaleString('fr-FR');
 
 // --- CARRIÈRES À EMPLOI FIXE (salaire par JOUR) ---
@@ -12645,12 +12708,11 @@ function payDailyIncome() {
     const lucia = getLuciaPerSec() * DAY_SEC;
     if (lucia > 0) setAccBal('famille', Math.min(5000000, getAccBal('famille') + lucia));
     const salary = playerState.passiveIncome * DAY_SEC * salaryMult(), biz = getLevelIncomePerSec() * DAY_SEC, bank = applyBankInterest();
-    const mayorPay = (getMayor() === playerState.name) ? MAYOR_DAILY_PAY : 0;
-    const total = Math.round(salary + biz + bank + mayorPay);
+    const total = Math.round(salary + biz + bank);
     if (total === 0) return;
     playerState.money = Math.max(0, playerState.money + total);
     if (total > 0) playerState.totalEarned = (playerState.totalEarned || 0) + total;
-    showToast(`💶 Paie du jour : ${total > 0 ? '+' : ''}${fmtEur(total)} € (salaire & famille ${fmtEur(salary)} • business ${fmtEur(biz)} • intérêts ${fmtEur(bank)}${mayorPay ? ' • 🏛️ salaire de maire ' + fmtEur(mayorPay) : ''})`, 'success');
+    showToast(`💶 Paie du jour : ${total > 0 ? '+' : ''}${fmtEur(total)} € (salaire & famille ${fmtEur(salary)} • business ${fmtEur(biz)} • intérêts ${fmtEur(bank)})`, 'success');
 }
 
 // Revenus passifs + Règlement jeux synchronisés + Événements de vie (1s)
@@ -12659,12 +12721,14 @@ setInterval(() => {
     const clk = getGameClock();
     playerState.timeOfDay = clk.timeOfDay;
     playerState.dayOfWeek = clk.dayOfWeek;
+    ensureSpendTracker();
     const dayChanged = playerState.lastDayIdx !== undefined && playerState.lastDayIdx !== clk.dayIdx;
     playerState.lastDayIdx = clk.dayIdx;
     if (dayChanged) {
         if (!isInPrison() && Math.random() < 0.05) setTimeout(openTaxAudit, 1500);
         collectBuildingDay();
         payDailyIncome();
+        { const prevDay = clk.dayIdx - 1; setTimeout(() => settleMayorCut(prevDay), 15000); }
         const newDayName = WEEK_DAYS[playerState.dayOfWeek];
 
         // Recharge à 100% de l'énergie du coq uniquement à la fin de chaque journée !
@@ -12807,6 +12871,8 @@ function ensureExt() {
     if (!p.lotto) p.lotto = { tickets: [], jackpot: LOTTO_BASE, lastDraw: -1, last: null, seq: 0 };
     if (!p.civic) p.civic = { vote: null, mayors: {}, decision: null, lastTally: -1 };
     if (!p.civic.mayors) p.civic.mayors = {};
+    if (!p.civic.spend) p.civic.spend = {};
+    ensureSpendTracker();
     if (!p.teams) p.teams = { chosen: {}, lastDrawWeek: -1, last: {}, won: {} };
     if (!p.teams.won) p.teams.won = {};
 }
@@ -13233,7 +13299,7 @@ function renderVoteHTML() {
     const my = playerState.civic.vote && playerState.civic.vote.day === clk.dayIdx ? playerState.civic.vote.cand : null;
     const tally = electionTally(clk.dayIdx), mayor = getMayor();
     return `<div class="space-y-3">
-        <div class="bg-blue-950/40 border border-blue-400/40 rounded-xl p-3 text-xs text-blue-100 leading-relaxed">🏛️ Élection chaque <strong>dimanche</strong> : vote ouvert jusqu’à 20h, résultat annoncé à tous le soir. Maire actuel : <strong>${mayor || 'aucun'}</strong>.<br>${open ? '🗳️ Le vote est ouvert !' : '⏳ Le vote est fermé (reviens dimanche).'}${my ? `<br>Ton vote : <strong>${my}</strong>` : ''}</div>
+        <div class="bg-blue-950/40 border border-blue-400/40 rounded-xl p-3 text-xs text-blue-100 leading-relaxed">🏛️ Élection chaque <strong>dimanche</strong> : vote ouvert jusqu’à 20h, résultat annoncé à tous le soir. Maire actuel : <strong>${mayor || 'aucun'}</strong>. Il touche 7,5 % des dépenses de la ville chaque jour.<br>${open ? '🗳️ Le vote est ouvert !' : '⏳ Le vote est fermé (reviens dimanche).'}${my ? `<br>Ton vote : <strong>${my}</strong>` : ''}</div>
         ${electionCandidates().map(n => `<div class="${cardCls}"><div class="font-bold text-sm text-white">👤 ${n}${n === playerState.name ? ' (toi)' : ''}<span class="text-[11px] text-slate-400 ml-2">${tally[n] || 0} voix</span></div><button ${open && !my ? '' : 'disabled'} onclick="voteFor(this.dataset.n)" data-n="${n.replace(/"/g, '&quot;')}" class="${btnCls} ${open && !my ? '' : 'opacity-40'}">Voter</button></div>`).join('')}
     </div>`;
 }
@@ -13241,10 +13307,10 @@ function renderMayorHTML() {
     ensureExt();
     const w = weekIdxOf(getGameClock().dayIdx), mayor = getMayor(), me = mayor === playerState.name;
     const d = playerState.civic.decision, done = d && d.week === w;
-    if (!me) return `<div class="bg-slate-950/70 border border-slate-600 rounded-xl p-3 text-xs text-slate-300">📜 Seul le maire de la semaine peut décider. Maire actuel : <strong>${mayor || 'aucun'}</strong>.</div>`;
+    if (!me) return `<div class="bg-slate-950/70 border border-slate-600 rounded-xl p-3 text-xs text-slate-300">📜 Seul le maire de la semaine peut décider. Maire actuel : <strong>${mayor || 'aucun'}</strong>.${mayorCutInfoHTML()}</div>`;
     const opt = (t, k, label) => `<button ${done ? 'disabled' : ''} onclick="mayorDecide('${t}','${k}')" class="${btnCls} ${done ? 'opacity-40' : ''}">${label}</button>`;
     return `<div class="space-y-3">
-        <div class="bg-violet-950/40 border border-violet-400/40 rounded-xl p-3 text-xs text-violet-100">📜 Tu es le maire ! 💰 Rémunération : ${fmtEur(MAYOR_DAILY_PAY)} €/jour. <strong>Une seule décision</strong>, valable 1 semaine.${done ? '<br>✅ Décision déjà prise.' : ''}</div>
+        <div class="bg-violet-950/40 border border-violet-400/40 rounded-xl p-3 text-xs text-violet-100">📜 Tu es le maire ! 💰 Tu touches <strong>7,5 %</strong> de tout l’argent dépensé en ville chaque jour (sauf prêts et bourse), versé le soir. <strong>Une seule décision</strong>, valable 1 semaine.${done ? '<br>✅ Décision déjà prise.' : ''}${mayorCutInfoHTML()}</div>
         <div class="${cardCls} flex-wrap"><div class="font-bold text-sm text-white w-full">📈 Booster un secteur de la bourse (+5 %)</div>${Object.keys(STOCK_SECTORS).map(k => opt('stock', k, STOCK_SECTORS[k].label)).join('')}</div>
         <div class="${cardCls} flex-wrap"><div class="font-bold text-sm text-white w-full">⛽ Prix de l’essence</div>${opt('fuel', 'down', '-30 %')}${opt('fuel', 'up', '+30 %')}</div>
         <div class="${cardCls} flex-wrap"><div class="font-bold text-sm text-white w-full">🏢 Prix de l’immobilier (immeuble)</div>${opt('immo', 'down', '-20 %')}${opt('immo', 'up', '+20 %')}</div>
@@ -14295,6 +14361,53 @@ window.addEventListener('DOMContentLoaded', () => {
         }
     }
     tick();
+})();
+</script>
+
+<!-- VERROUILLAGE HORAIRE : jeu fermé de 19h à 8h (heure de Paris), code pour rouvrir 2h -->
+<div id="night-lock" style="display:none;position:fixed;inset:0;z-index:99999;background:radial-gradient(circle at 50% 30%,#1e1b4b,#060913 70%);color:#e2e8f0;font-family:'Fredoka','Inter',sans-serif;align-items:center;justify-content:center;text-align:center;padding:24px;">
+  <div style="max-width:340px;width:100%;">
+    <div style="font-size:56px;">🌙</div>
+    <h1 style="font-size:26px;font-weight:700;margin:8px 0;color:#fbbf24;">Lucky Town est fermé</h1>
+    <p style="font-size:14px;color:#94a3b8;margin-bottom:18px;">Le jeu est ouvert de 8h à 19h. Reviens demain matin !</p>
+    <input id="night-lock-input" type="password" autocomplete="off" placeholder="Code secret"
+      style="width:100%;padding:12px;border-radius:12px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:16px;text-align:center;outline:none;">
+    <button id="night-lock-btn" style="margin-top:10px;width:100%;padding:12px;border-radius:12px;background:#f59e0b;color:#0f172a;font-weight:800;font-size:15px;border:0;">Rouvrir pour 2h</button>
+    <div id="night-lock-msg" style="margin-top:10px;font-size:13px;color:#f87171;min-height:18px;"></div>
+  </div>
+</div>
+<script>
+(function () {
+    const OPEN_H = 8, CLOSE_H = 19, UNLOCK_MS = 2 * 60 * 60 * 1000, KEY = 'lt_unlock_until', CODE_HASH = 3313447595;
+    const hashStr = t => { let x = 5381; for (let i = 0; i < t.length; i++) x = ((x << 5) + x + t.charCodeAt(i)) >>> 0; return x >>> 0; };
+    const lock = document.getElementById('night-lock'), input = document.getElementById('night-lock-input'),
+          btn = document.getElementById('night-lock-btn'), msg = document.getElementById('night-lock-msg');
+    const parisHour = () => {
+        try { return Number(new Intl.DateTimeFormat('fr-FR', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Paris' }).format(new Date())); }
+        catch (e) { return new Date().getHours(); }
+    };
+    const isClosedHours = () => { const h = parisHour(); return h >= CLOSE_H || h < OPEN_H; };
+    const unlockUntil = () => { try { return Number(localStorage.getItem(KEY)) || 0; } catch (e) { return 0; } };
+    let warned = false;
+    function check() {
+        const closed = isClosedHours(), left = unlockUntil() - Date.now();
+        const mustLock = closed && left <= 0;
+        lock.style.display = mustLock ? 'flex' : 'none';
+        if (!mustLock && closed && left > 0 && left < 5 * 60 * 1000 && !warned) {
+            warned = true;
+            try { showToast('🌙 Le jeu va se fermer dans moins de 5 minutes.', 'error'); } catch (e) {}
+        }
+        if (left > 5 * 60 * 1000) warned = false;
+    }
+    function tryCode() {
+        if (hashStr(input.value.trim()) === CODE_HASH) {
+            try { localStorage.setItem(KEY, String(Date.now() + UNLOCK_MS)); } catch (e) {}
+            input.value = ''; msg.textContent = ''; warned = false; check();
+        } else { msg.textContent = '❌ Code incorrect'; input.value = ''; }
+    }
+    btn.addEventListener('click', tryCode);
+    ['keydown', 'keyup', 'keypress'].forEach(ev => input.addEventListener(ev, e => { e.stopPropagation(); if (ev === 'keydown' && e.key === 'Enter') tryCode(); }));
+    check(); setInterval(check, 10000);
 })();
 </script>
 </body>
