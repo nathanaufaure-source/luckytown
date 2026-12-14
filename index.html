@@ -115,12 +115,12 @@
                 </div>
             </div>
             <div class="flex items-center gap-1">
+                <button onclick="openPokerModal()" title="Poker multijoueur" class="bg-emerald-600/90 hover:bg-emerald-500 text-white px-2 py-1 rounded-lg text-[11px] font-extrabold">🃏 Poker</button>
                 <button onclick="openChallengesModal()" title="Défis" class="bg-amber-500/90 hover:bg-amber-400 text-slate-950 px-2 py-1 rounded-lg text-[11px] font-extrabold">🎯 Défis</button>
                 <button onclick="openSocialModal('multi')" title="Multijoueur & Potes" class="bg-indigo-600 hover:bg-indigo-500 px-2 py-1 rounded-lg text-[11px] font-bold">👥 <span id="hud-online-count">Salon</span></button>
                 <button onclick="openSocialModal('save')" title="Sauvegarde & Code" class="bg-emerald-600/80 hover:bg-emerald-500 px-2 py-1 rounded-lg text-[11px] font-bold">💾</button>
                 <button onclick="cycleCameraMode()" title="Angle caméra (C)" class="bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg text-[11px]">🎥</button>
                 <button id="mute-btn" onclick="toggleMute()" title="Son" class="bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg text-[11px]">🔊</button>
-            <button id="gfx-btn" onclick="cycleGraphics()" title="Qualité graphique" class="bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg text-[11px]">🎨 Moyen</button>
                 <button id="p206-music-btn" onclick="toggle206Music()" title="Musique Caisson 206" class="hidden bg-rose-700/80 hover:bg-rose-600 px-2 py-1 rounded-lg text-[11px]">🎵</button>
                 <button onclick="openHelpModal()" title="Guide du jeu" class="bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded-lg text-[11px] font-bold">❓</button>
             </div>
@@ -210,9 +210,6 @@
         <button onclick="navigateToBuilding('gym')" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-800 active:scale-95 transition text-[11px] font-bold text-orange-300 whitespace-nowrap">
             <span>🏋️</span><span>Salle Muscu</span>
         </button>
-        <button onclick="navigateToBuilding('clean')" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-800 active:scale-95 transition text-[11px] font-bold text-rose-300 whitespace-nowrap">
-            <span>🧼</span><span>Le Clean</span>
-        </button>
         <button onclick="if (isInPrison()) return showToast('⛓️ Impossible en prison !', 'error'); closeActivityModal(); if (playerState.currentBuilding) exitCurrentBuilding(); autoTarget = { x: 0, z: 108 }; showToast('🏖️ Direction : Plage Nudiste', 'info');" class="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-800 active:scale-95 transition text-[11px] font-bold text-yellow-300 whitespace-nowrap">
             <span>🏖️</span><span>Plage Nudiste</span>
         </button>
@@ -295,12 +292,12 @@
 
                 <div>
                     <div class="text-[11px] font-extrabold uppercase text-cyan-300 mb-1">💰 Argent : cash ou banque ?</div>
-                    <p>Le <strong>cash</strong> sur toi peut être volé ou perdu si tu meurs. La <strong>banque</strong> (Coffre, livrets, compte famille) et les <strong>actions</strong> sont protégées. Les livrets versent un intérêt en cash toutes les 5 s, jusqu'à leur plafond.</p>
+                    <p>Le <strong>cash</strong> sur toi peut être volé ou perdu si tu meurs. La <strong>banque</strong> (Coffre, livrets, compte famille) et les <strong>actions</strong> sont protégées. Les livrets versent un intérêt en cash chaque jour de jeu, jusqu'à leur plafond.</p>
                 </div>
 
                 <div>
                     <div class="text-[11px] font-extrabold uppercase text-amber-300 mb-1">⏰ Horaires</div>
-                    <p>1 jour de jeu = 8 minutes réelles. L'heure est la même pour tout le monde. La banque et l'intérim sont ouverts de 4h à 20h. La Bourse est ouverte de 8h à 19h.</p>
+                    <p>1 jour de jeu = 5 minutes réelles. L'heure est la même pour tout le monde. La banque et l'intérim sont ouverts de 3h à 21h. La Bourse est ouverte de 8h à 19h.</p>
                 </div>
 
                 <div>
@@ -345,7 +342,7 @@
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getDatabase, ref, set, update, push, remove, onValue, onChildAdded, onChildChanged, onChildRemoved, onDisconnect, query, limitToLast } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+    import { getDatabase, ref, set, update, push, remove, onValue, onChildAdded, onChildChanged, onChildRemoved, onDisconnect, query, limitToLast, runTransaction, get } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
     // ============================================================
     //  CONFIG FIREBASE (multijoueur en ligne, Realtime Database)
@@ -414,6 +411,12 @@
             if (this.unsubRoom) this.unsubRoom();
             if (this.unsubChat) this.unsubChat();
             if (this.unsubCtl) this.unsubCtl();
+
+            if (this.unsubLoanCtl) this.unsubLoanCtl();
+            this.unsubLoanCtl = onValue(ref(this.db, `rooms/${roomCode}/control/loanReset`), (snap) => {
+                const v = snap.val();
+                if (v && window.onRemoteLoanReset) window.onRemoteLoanReset(v.ts);
+            }, (err) => this.reportError('lecture', err));
 
             this.unsubCtl = onValue(ref(this.db, `rooms/${roomCode}/control/reset`), (snap) => {
                 const v = snap.val();
@@ -529,6 +532,30 @@
             } catch (e) { this.reportError('écriture', e); }
         },
 
+        pokerSubscribe(roomCode, cb) {
+            if (!this.ready || !this.db) return null;
+            return onValue(ref(this.db, `rooms/${roomCode}/poker/table`), (snap) => cb(snap.val()), (err) => this.reportError('poker', err));
+        },
+        pokerTxn(roomCode, fn) {
+            if (!this.ready || !this.db) return Promise.resolve({ committed: false });
+            return runTransaction(ref(this.db, `rooms/${roomCode}/poker/table`), fn).catch(() => ({ committed: false }));
+        },
+        async pokerSet(path, data) {
+            if (!this.ready || !this.db) return false;
+            try { await set(ref(this.db, path), data); return true; } catch (e) { return false; }
+        },
+        async pokerGet(path) {
+            if (!this.ready || !this.db) return null;
+            try { const snap = await get(ref(this.db, path)); return snap.val(); } catch (e) { return null; }
+        },
+
+        async sendLoanReset(roomCode, ts) {
+            if (!this.ready || !this.db) return;
+            try {
+                await set(ref(this.db, `rooms/${roomCode}/control/loanReset`), { ts, by: this.uid });
+            } catch (e) { this.reportError('écriture', e); }
+        },
+
         async sendChat(roomCode, name, text) {
             if (!this.ready || !this.db || !this.uid) return;
             try {
@@ -593,6 +620,8 @@ window.RoomLink = {
                     chatHistory.push({ name: msg.name, text: msg.text });
                     chatHistory = chatHistory.slice(-20);
                     renderChatBox();
+                } else if (msg.type === 'loanreset') {
+                    if (window.onRemoteLoanReset) window.onRemoteLoanReset(msg.ts);
                 } else if (msg.type === 'reset') {
                     if (window.onRemoteReset) window.onRemoteReset(msg.ts);
                 } else if (msg.type === 'transfer' && msg.targetId === this.clientId) {
@@ -892,6 +921,13 @@ const defaultPlayerState = {
     lastInjuryAt: Date.now(),
     activeInjury: null,
     prisonUntil: 0,
+    hospitalUntil: 0,
+    dwiFines: [],
+    dwiLastDay: -1,
+    hunger: 100,
+    biz: {},
+    license: null,
+    hospitalBill: 0,
     blackMarketStock: {},
     coolMoolMult: 1,
     coolMoolUntil: 0,
@@ -1074,16 +1110,13 @@ function playSound(type) {
         const now = audioCtx.currentTime;
 
         if (type === 'coin' || type === 'click') {
-            // Petit ding doux : une note pure qui s'éteint vite
-            if (window._lastDing && now - window._lastDing < 0.06) return;
-            window._lastDing = now;
             osc.type = 'sine';
-            osc.frequency.setValueAtTime(1318, now);
-            gain.gain.setValueAtTime(0.0001, now);
-            gain.gain.linearRampToValueAtTime(0.07, now + 0.01);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+            osc.frequency.setValueAtTime(780, now);
+            osc.frequency.exponentialRampToValueAtTime(1240, now + 0.09);
+            gain.gain.setValueAtTime(0.08, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
             osc.start(now);
-            osc.stop(now + 0.37);
+            osc.stop(now + 0.12);
         } else if (type === 'win') {
             osc.type = 'triangle';
             osc.frequency.setValueAtTime(523, now);
@@ -1141,6 +1174,7 @@ function showToast(msg, variant = 'info') {
     el.className = `border-l-4 ${colors[variant] || colors.info} px-3.5 py-2.5 rounded-xl shadow-2xl text-xs font-bold backdrop-blur-md card-anim`;
     el.textContent = msg;
     container.appendChild(el);
+    try { if (typeof maybeOfferLoan === 'function') maybeOfferLoan(msg, variant); } catch (e) {}
     setTimeout(() => {
         el.style.opacity = '0';
         el.style.transition = 'opacity 0.3s ease';
@@ -1562,7 +1596,7 @@ const BUILDINGS = [
     {
         id: 'burgerking',
         name: 'Burger King Avenue',
-        tag: 'Whopper • Menu Mercredi 10€ = 100% Vie ❤️',
+        tag: 'Whopper • Menu Mercredi 30€ = 100% Vie ❤️',
         icon: '🍔',
         color: '#f59e0b',
         hex: 0xd97706,
@@ -1572,7 +1606,7 @@ const BUILDINGS = [
         interiorFloor: 0x2d1606,
         interiorWall: 0x451a03,
         stations: [
-            { id: 'bk_counter', label: 'Bornes & Menu Mercredi 10€', icon: '🍔', x: -4, z: -3, tab: 'bk_counter' },
+            { id: 'bk_counter', label: 'Bornes & Menu Mercredi 30€', icon: '🍔', x: -4, z: -3, tab: 'bk_counter' },
             { id: 'bk_job', label: 'Grill Burger King (Mini-Jeu)', icon: '🔥', x: 4, z: -3, tab: 'bk_job' }
         ]
     },
@@ -1618,7 +1652,7 @@ const BUILDINGS = [
         color: '#94a3b8',
         hex: 0x1e293b,
         hiddenRadar: true,
-        x: -35.5, z: -10,
+        x: -37.5, z: -10,
         w: 8.5, d: 9.5, h: 6.5,
         doorSide: 'west',
         interiorFloor: 0x090d16,
@@ -1637,7 +1671,7 @@ const BUILDINGS = [
         color: '#a78bfa',
         hex: 0x2e1065,
         hiddenRadar: true,
-        x: -35.5, z: 8,
+        x: -37.5, z: 8,
         w: 8.5, d: 9.5, h: 6.5,
         doorSide: 'west',
         interiorFloor: 0x0b0716,
@@ -1668,7 +1702,7 @@ const BUILDINGS = [
         color: '#84cc16',
         hex: 0x3f6212,
         hiddenRadar: true,
-        x: -35.5, z: 26,
+        x: -37.5, z: 26,
         w: 9.5, d: 10.5, h: 6.8,
         doorSide: 'west',
         interiorFloor: 0x142615,
@@ -1684,14 +1718,15 @@ const BUILDINGS = [
         icon: '🛡️',
         color: '#60a5fa',
         hex: 0x2563eb,
-        x: -32, z: 96,
+        x: -22, z: 84,
         w: 15, d: 12, h: 9.0,
         doorSide: 'east',
         interiorFloor: 0x0f172a,
         interiorWall: 0x1e3a8a,
         stations: [
             { id: 'ins_life', label: 'Assurance Vie (Cotisation Hebdo)', icon: '📜', x: -4, z: -3, tab: 'ins_life' },
-            { id: 'ins_auto', label: 'Assurance Véhicules (3 Formules)', icon: '🚘', x: 4, z: -3, tab: 'ins_auto' }
+            { id: 'ins_auto', label: 'Assurance Véhicules (3 Formules)', icon: '🚘', x: 4, z: -3, tab: 'ins_auto' },
+            { id: 'ins_bld', label: 'Assurance Immeuble (Incidents)', icon: '🧯', x: 0, z: -3, tab: 'ins_bld' }
         ]
     },
     {
@@ -1824,24 +1859,7 @@ const BUILDINGS = [
             { id: 'mairie_vote', label: 'Isoloir & Résultats', icon: '🗳️', x: -4, z: -3, tab: 'mairie_vote' },
             { id: 'mairie_office', label: 'Bureau du Maire', icon: '📜', x: 4, z: -3, tab: 'mairie_office' }
         ]
-    },
-    {
-        id: 'clean',
-        name: 'Le Clean',
-        tag: 'Pressothérapie • Coaching bien-être • Cabines privées',
-        icon: '🧼',
-        color: '#fb7185',
-        hex: 0xe11d48,
-        x: -22, z: 84,
-        w: 14, d: 12, h: 8.5,
-        doorSide: 'east',
-        interiorFloor: 0x1f0a12,
-        interiorWall: 0x4c0519,
-        stations: [
-            { id: 'clean_lobby', label: 'Accueil & Formules', icon: '🧼', x: -4, z: -3, tab: 'clean_lobby' },
-            { id: 'clean_cabin', label: 'Cabine privée — Session guidée', icon: '🚪', x: 4, z: -3, tab: 'clean_cabin' }
-        ]
-    }
+    }    
 ];
 
 const VEHICLE_INSURANCE_PLANS = [
@@ -2542,8 +2560,7 @@ function fightArenaBotRooster(botName, botPower) {
 let scene, camera, renderer;
 let exteriorGroup, interiorGroup;
 let playerMesh, playerLeftLeg, playerRightLeg, playerLeftArm, playerRightArm, playerHatMesh, playerVehicleMesh;
-let ambientLight, sunLight, hemiLight, skyDome, cloudGroup;
-const cloudSprites = [];
+let ambientLight, sunLight;
 let streetLampLights = [];
 let trafficCars = [];
 let trafficLights = [];
@@ -2631,139 +2648,6 @@ let chatHistory = [
     { name: 'Système', text: 'Bienvenue à Lucky Town ! Attention au Voleur qui rôde en ville et protège ton argent à la Banque 🏦.' }
 ];
 
-// ================= GRAPHISMES : ciel dynamique, soleil/lune, nuages, qualité réglable =================
-const GFX_LEVELS = ['Bas', 'Moyen', 'Élevé'];
-let gfxLevel = (() => { try { const v = localStorage.getItem('lt_gfx'); return GFX_LEVELS.includes(v) ? v : 'Moyen'; } catch (e) { return 'Moyen'; } })();
-let gfxVignette = null;
-const SKYPAL = {
-    dayTop: new THREE.Color(0x2b86e6), dayHor: new THREE.Color(0xa8dcff),
-    nightTop: new THREE.Color(0x02040c), nightHor: new THREE.Color(0x0f1838),
-    duskTop: new THREE.Color(0x3b4a8f), duskHor: new THREE.Color(0xff9457)
-};
-function createSky() {
-    skyDome = new THREE.Mesh(
-        new THREE.SphereGeometry(500, 32, 16),
-        new THREE.ShaderMaterial({
-            side: THREE.BackSide, depthWrite: false, fog: false,
-            uniforms: {
-                topColor: { value: new THREE.Color(0x2b86e6) }, horizonColor: { value: new THREE.Color(0xa8dcff) },
-                sunDir: { value: new THREE.Vector3(0, 1, 0) }, moonDir: { value: new THREE.Vector3(0, -1, 0) },
-                sunColor: { value: new THREE.Color(0xfff1c9) }, night: { value: 0 }
-            },
-            vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-            fragmentShader: `
-                uniform vec3 topColor, horizonColor, sunColor, sunDir, moonDir; uniform float night; varying vec3 vDir;
-                float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-                void main(){
-                    vec3 d = normalize(vDir);
-                    float h = clamp(d.y, 0.0, 1.0);
-                    vec3 col = mix(horizonColor, topColor, pow(h, 0.5));
-                    float sd = max(dot(d, normalize(sunDir)), 0.0);
-                    col += sunColor * (pow(sd, 900.0) * 2.2 + pow(sd, 22.0) * 0.30);
-                    float md = max(dot(d, normalize(moonDir)), 0.0);
-                    col += vec3(0.82, 0.88, 1.0) * pow(md, 1400.0) * 1.6 * night + vec3(0.35, 0.42, 0.7) * pow(md, 40.0) * 0.18 * night;
-                    float st = step(0.9972, hash(floor(d * 170.0))) * night * smoothstep(0.04, 0.3, d.y);
-                    col += vec3(st);
-                    gl_FragColor = vec4(col, 1.0);
-                }`
-        })
-    );
-    skyDome.frustumCulled = false; skyDome.renderOrder = -10;
-    scene.add(skyDome);
-    // Nuages (sprites doux, dérivent lentement)
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const x = c.getContext('2d');
-    for (let i = 0; i < 8; i++) {
-        const px = 28 + Math.random() * 72, py = 48 + Math.random() * 32, r = 20 + Math.random() * 22;
-        const g = x.createRadialGradient(px, py, 0, px, py, r);
-        g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-        x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill();
-    }
-    const tex = new THREE.CanvasTexture(c);
-    cloudGroup = new THREE.Group();
-    for (let i = 0; i < 18; i++) {
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: 0.8 }));
-        const w = 120 + Math.random() * 120;
-        sp.scale.set(w, w * 0.5, 1);
-        sp.position.set((Math.random() - 0.5) * 760, 110 + Math.random() * 60, (Math.random() - 0.5) * 760);
-        cloudGroup.add(sp); cloudSprites.push(sp);
-    }
-    scene.add(cloudGroup);
-    // Vignette légère (CSS, sans coût GPU)
-    const cont = document.getElementById('three-container');
-    if (cont) {
-        if (getComputedStyle(cont).position === 'static') cont.style.position = 'relative';
-        gfxVignette = document.createElement('div');
-        gfxVignette.style.cssText = 'position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(0,0,0,0.34) 100%)';
-        cont.appendChild(gfxVignette);
-    }
-}
-function applyGraphics() {
-    if (!renderer || !sunLight) return;
-    const dpr = window.devicePixelRatio || 1;
-    const G = { 'Bas': { pr: 1, sh: 1024, clouds: 0, vig: false, fx: false }, 'Moyen': { pr: Math.min(dpr, 1.75), sh: 2048, clouds: 10, vig: true, fx: false }, 'Élevé': { pr: Math.min(dpr, 2), sh: 4096, clouds: 18, vig: true, fx: true } }[gfxLevel];
-    renderer.setPixelRatio(G.pr);
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    if (sunLight.shadow.mapSize.width !== G.sh) {
-        sunLight.shadow.mapSize.set(G.sh, G.sh);
-        if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
-    }
-    cloudSprites.forEach((sp, i) => { sp.visible = i < G.clouds; });
-    if (gfxVignette) gfxVignette.style.display = G.vig ? 'block' : 'none';
-    renderer.domElement.style.filter = G.fx ? 'saturate(1.12) contrast(1.06)' : '';
-    const b = document.getElementById('gfx-btn'); if (b) b.textContent = '🎨 ' + gfxLevel;
-}
-function cycleGraphics() {
-    gfxLevel = GFX_LEVELS[(GFX_LEVELS.indexOf(gfxLevel) + 1) % GFX_LEVELS.length];
-    try { localStorage.setItem('lt_gfx', gfxLevel); } catch (e) {}
-    applyGraphics();
-    showToast('🎨 Graphismes : ' + gfxLevel + (gfxLevel === 'Élevé' ? ' (ombres 4K, PC conseillé)' : gfxLevel === 'Bas' ? ' (économie batterie)' : ''), 'info');
-}
-const _smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const _tmpC = new THREE.Color(), _sunWarm = new THREE.Color(0xff8a3d), _sunWhite = new THREE.Color(0xfff4e0), _moonC = new THREE.Color(0x9db4ff);
-// Cycle jour/nuit continu : lever/coucher de soleil, lune, étoiles, ombres qui tournent avec le soleil
-function updateAtmosphere(dt) {
-    if (!scene || !sunLight) return;
-    const t = playerState.timeOfDay;
-    const a = (t - 6) / 12 * Math.PI, e = Math.sin(a);
-    const day = _smooth(-0.08, 0.3, e), twi = Math.exp(-Math.pow(e / 0.22, 2));
-    const top = SKYPAL.nightTop.clone().lerp(SKYPAL.dayTop, day).lerp(SKYPAL.duskTop, twi * 0.55);
-    const hor = SKYPAL.nightHor.clone().lerp(SKYPAL.dayHor, day).lerp(SKYPAL.duskHor, twi * 0.85);
-    if (scene.background && scene.background.isColor) scene.background.copy(hor);
-    if (scene.fog) scene.fog.color.copy(hor);
-    const sunDir = new THREE.Vector3(Math.cos(a) * 0.85, e, 0.45).normalize();
-    if (skyDome) {
-        skyDome.visible = !playerState.currentBuilding;
-        skyDome.position.copy(camera.position);
-        const u = skyDome.material.uniforms;
-        u.topColor.value.copy(top); u.horizonColor.value.copy(hor);
-        u.sunDir.value.copy(sunDir); u.moonDir.value.copy(sunDir).multiplyScalar(-1);
-        u.sunColor.value.copy(_sunWarm).lerp(_sunWhite, _smooth(0, 0.5, e));
-        u.night.value = 1 - day;
-    }
-    if (cloudGroup) {
-        cloudGroup.visible = !playerState.currentBuilding;
-        cloudGroup.position.set(camera.position.x, 0, camera.position.z);
-        cloudSprites.forEach(sp => { sp.position.x += dt * 1.4; if (sp.position.x > 380) sp.position.x = -380; });
-        _tmpC.copy(hor).lerp(new THREE.Color(0xffffff), 0.55 * day + 0.1);
-        cloudSprites.forEach(sp => { sp.material.color.copy(_tmpC); sp.material.opacity = 0.18 + 0.62 * day; });
-    }
-    // Lumière directionnelle : soleil le jour, lune la nuit ; zone d'ombres centrée (et calée) sur le joueur
-    const L = e >= 0 ? sunDir : sunDir.clone().multiplyScalar(-1);
-    L.y = Math.max(L.y, 0.2); L.normalize();
-    const tx = Math.round(playerState.pos.x / 2) * 2, tz = Math.round(playerState.pos.z / 2) * 2;
-    sunLight.target.position.set(tx, 0, tz);
-    sunLight.position.set(tx + L.x * 90, L.y * 90, tz + L.z * 90);
-    if (e >= 0) { sunLight.color.copy(_sunWarm).lerp(_sunWhite, _smooth(0, 0.45, e)); sunLight.intensity = 0.25 + 1.2 * _smooth(0, 0.35, e); }
-    else { sunLight.color.copy(_moonC); sunLight.intensity = 0.28; }
-    if (ambientLight) { ambientLight.color.set(0x5666b8).lerp(_tmpC.set(0xdbeafe), day).lerp(_tmpC.set(0xffc9a0), twi * 0.35); ambientLight.intensity = 0.45 + 0.6 * day; }
-    if (hemiLight) { hemiLight.color.copy(top).lerp(new THREE.Color(0xffffff), 0.35); hemiLight.intensity = 0.25 + 0.25 * day; }
-    const nite = 1 - day;
-    cityWinMats.forEach(m => { m.emissiveIntensity = 0.05 + nite * 1.25; });
-    if (cityLampMat) cityLampMat.emissiveIntensity = 0.15 + nite * 2.6;
-    renderer.toneMappingExposure = 1.0 + 0.12 * day;
-}
-
 function initThreeWorld() {
     const container = document.getElementById('three-container');
     scene = new THREE.Scene();
@@ -2785,8 +2669,7 @@ function initThreeWorld() {
 
     ambientLight = new THREE.AmbientLight(0xdbeafe, 0.7);
     scene.add(ambientLight);
-    hemiLight = new THREE.HemisphereLight(0xbfdbfe, 0x1e293b, 0.45);
-    scene.add(hemiLight);
+    scene.add(new THREE.HemisphereLight(0xbfdbfe, 0x1e293b, 0.45));
 
     sunLight = new THREE.DirectionalLight(0xfff7ed, 1.3);
     sunLight.position.set(38, 75, 32);
@@ -2797,14 +2680,12 @@ function initThreeWorld() {
     sunLight.shadow.normalBias = 0.03;
     sunLight.shadow.camera.near = 5;
     sunLight.shadow.camera.far = 200;
-    const d = 78; // zone d'ombres centrée sur le joueur (plus nette)
+    const d = 82;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
     sunLight.shadow.camera.bottom = -d;
     scene.add(sunLight);
-    scene.add(sunLight.target);
-    try { createSky(); applyGraphics(); } catch (e) { console.warn('Ciel/graphismes :', e); }
 
     exteriorGroup = new THREE.Group();
     interiorGroup = new THREE.Group();
@@ -2813,7 +2694,6 @@ function initThreeWorld() {
     scene.add(interiorGroup);
 
     buildGrandAvenueCity();
-    try { buildCityDistricts(); } catch (e) { console.warn('Quartiers :', e); }
     buildPlayerAvatar();
     buildThiefNPC();
     spawnStreetPickups();
@@ -2853,232 +2733,6 @@ function makeCanvasTexture(width, height, drawFn, repeatX = 1, repeatY = 1) {
     return tex;
 }
 
-// ================= QUARTIERS : grille de rues organisée autour de l'avenue =================
-// Rues N-S : Ouest x=-58, Est x=56 ; rues E-O : Boulevard Nord z=-86 (toute la largeur) + z=-38, -6, 26, 58 dans les quartiers.
-// Liaisons Est (z=-18, -1, 17, 59) entre les routes de service de l'avenue et la rue de l'Est.
-const cityColliders = [];
-const cityWinMats = [];
-let cityLampMat = null;
-function buildCityDistricts() {
-    const rnd = (i) => seededRandom(i * 12.9898 + 78.233);
-    const dummy = new THREE.Object3D(), tc = new THREE.Color();
-    const asphalt = new THREE.MeshStandardMaterial({ color: 0x1e2533, roughness: 0.88 });
-    const walk = new THREE.MeshStandardMaterial({ color: 0x6b7a90, roughness: 0.75 });
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
-    const addBox = (w, h, d, x, y, z, mat, shadow) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.receiveShadow = true; if (shadow) m.castShadow = true; exteriorGroup.add(m); return m; };
-    const inst = (geo, mat, list, cast) => {
-        if (!list.length) return null;
-        const im = new THREE.InstancedMesh(geo, mat, list.length);
-        list.forEach((o, i) => {
-            dummy.position.set(o.x, o.y || 0, o.z); dummy.scale.set(o.sx || 1, o.sy || 1, o.sz || 1); dummy.rotation.set(o.rx || 0, o.ry || 0, 0); dummy.updateMatrix();
-            im.setMatrixAt(i, dummy.matrix); im.setColorAt(i, tc.set(o.col === undefined ? 0xffffff : o.col));
-        });
-        im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
-        im.castShadow = !!cast; im.receiveShadow = true; exteriorGroup.add(im); return im;
-    };
-    const RW = 7, SW = 12;               // chaussée / emprise totale (avec trottoirs)
-    const BLVD = -86, XW = -58, XE = 56;
-    const H = [[BLVD, -92, 92], [-38, -90, -52], [-38, 52, 90], [-6, -90, -52], [-6, 52, 90], [26, -90, -52], [26, 52, 90], [58, -90, -52], [58, 52, 90]];
-    const V = [[XW, BLVD, 94], [XE, BLVD, 94]];
-    const links = [-18, -1, 17, 59];       // liaisons Est
-    // --- Trottoirs puis chaussées
-    H.forEach(([z, x1, x2]) => addBox(x2 - x1, 0.22, SW, (x1 + x2) / 2, 0.11, z, walk));
-    V.forEach(([x, z1, z2]) => addBox(SW, 0.22, z2 - z1, x, 0.11, (z1 + z2) / 2, walk));
-    addBox(35, 0.22, 6, 0, 0.11, -79, walk);                                  // prolongement du trottoir de l'avenue
-    H.forEach(([z, x1, x2]) => addBox(x2 - x1, 0.26, RW, (x1 + x2) / 2, 0.13, z, asphalt));
-    V.forEach(([x, z1, z2]) => addBox(RW, 0.26, z2 - z1, x, 0.13, (z1 + z2) / 2, asphalt));
-    addBox(16, 0.26, 14, 0, 0.13, -81, asphalt);                              // l'avenue rejoint le Boulevard Nord
-    links.forEach(z => addBox(16.5, 0.26, 3.6, 43.75, 0.13, z, asphalt));
-    // --- Marquages : pointillés + passages piétons
-    const dashH = [], dashV = [], zebra = [];
-    H.forEach(([z, x1, x2]) => { for (let x = x1 + 2; x < x2 - 1; x += 4) if (!V.some(v => Math.abs(x - v[0]) < 7) && !(z === BLVD && Math.abs(x) < 9)) dashH.push({ x, y: 0.272, z, rx: -Math.PI / 2 }); });
-    V.forEach(([x, z1, z2]) => { for (let z = z1 + 2; z < z2 - 1; z += 4) if (!H.some(h => Math.abs(z - h[0]) < 7 && x > h[1] - 4 && x < h[2] + 4)) dashV.push({ x, y: 0.272, z, rx: -Math.PI / 2 }); });
-    links.forEach(z => { for (let x = 38; x < 50; x += 4) dashH.push({ x, y: 0.272, z, rx: -Math.PI / 2 }); });
-    V.forEach(([vx, z1, z2]) => H.forEach(([hz, x1, x2]) => {
-        if (vx < x1 - 4 || vx > x2 + 4) return;
-        for (let k = -3; k <= 3; k++) { [-5.4, 5.4].forEach(dz => { const zz = hz + dz; if (zz > z1 && zz < z2) zebra.push({ x: vx + k, y: 0.274, z: zz, rx: -Math.PI / 2, ry: 0, sx: 1, sz: 1, kind: 'v' }); });
-            [-5.4, 5.4].forEach(dx => { const xx = vx + dx; if (xx > x1 && xx < x2) zebra.push({ x: xx, y: 0.274, z: hz + k, rx: -Math.PI / 2, kind: 'h' }); }); }
-    }));
-    inst(new THREE.PlaneGeometry(1.6, 0.16), lineMat, dashH);
-    inst(new THREE.PlaneGeometry(0.16, 1.6), lineMat, dashV);
-    inst(new THREE.PlaneGeometry(0.55, 2.4), lineMat, zebra.filter(o => o.kind === 'v'));
-    inst(new THREE.PlaneGeometry(2.4, 0.55), lineMat, zebra.filter(o => o.kind === 'h'));
-
-    // --- Textures de façades (fenêtres + fenêtres allumées la nuit)
-    const winTex = (cols, rows, style, seed) => {
-        const mk = () => { const c = document.createElement('canvas'); c.width = c.height = 128; return c; };
-        const c1 = mk(), x1 = c1.getContext('2d'), c2 = mk(), x2 = c2.getContext('2d');
-        x1.fillStyle = style === 'glass' ? '#9fb4c8' : style === 'indus' ? '#c9ced6' : '#f1ede4'; x1.fillRect(0, 0, 128, 128);
-        x2.fillStyle = '#000'; x2.fillRect(0, 0, 128, 128);
-        const cw = 128 / cols, ch = 128 / rows;
-        for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
-            const wx = q * cw + cw * 0.2, wy = r * ch + ch * 0.2, ww = cw * 0.6, wh = ch * 0.6;
-            x1.fillStyle = style === 'glass' ? '#1d3b5c' : '#2b3e57'; x1.fillRect(wx, wy, ww, wh);
-            x1.fillStyle = 'rgba(255,255,255,0.2)'; x1.fillRect(wx, wy, ww, wh * 0.35);
-            if (seededRandom(seed + r * 31 + q * 7) > 0.55) { x2.fillStyle = '#ffd27a'; x2.fillRect(wx, wy, ww, wh); }
-        }
-        return [new THREE.CanvasTexture(c1), new THREE.CanvasTexture(c2)];
-    };
-    const CLS = {
-        house: { w: 7, h: 4.2, d: 7, cols: 3, rows: 2, style: 'wall' }, apt14: { w: 11, h: 14, d: 10, cols: 5, rows: 4, style: 'wall' },
-        apt18: { w: 11, h: 18, d: 10, cols: 5, rows: 5, style: 'wall' }, apt24: { w: 11, h: 24, d: 10, cols: 5, rows: 7, style: 'glass' },
-        shop: { w: 9.5, h: 5.5, d: 8, cols: 4, rows: 2, style: 'wall' }, ware: { w: 18, h: 7.5, d: 13, cols: 7, rows: 1, style: 'indus' }
-    };
-    const specs = {}; Object.keys(CLS).forEach(k => { specs[k] = []; });
-    const roofs = [], caps = [], awnings = [], trees = [], lamps = [], benches = [], lawns = [], paths = [];
-    const HC = [0xf3e6cf, 0xe8d3b9, 0xf7efe2, 0xd9e4d0, 0xe6d9ee, 0xf3d9d0], RC = [0xb45309, 0x9a3412, 0x475569, 0x7c2d12];
-    const AC = [0xf8fafc, 0xe5e7eb, 0xd6dde8], SC = [0xfca5a5, 0x93c5fd, 0xfde68a, 0x86efac, 0xc4b5fd];
-    const pick = (arr, i) => arr[Math.floor(rnd(i) * arr.length)];
-    let uid = 1;
-    const put = (k, x, z, col) => { const c = CLS[k]; specs[k].push({ x, z, col }); cityColliders.push({ x, z, hw: c.w / 2, hd: c.d / 2 }); if (k !== 'house') caps.push({ x, y: c.h + 0.17, z, sx: c.w + 0.5, sz: c.d + 0.5, col: 0x3f4756 }); };
-    const fill = (x1, x2, z1, z2, type, face) => {
-        const W = x2 - x1, D = z2 - z1;
-        if (type === 'houses') {
-            const nx = Math.floor(W / 9.6), nz = Math.floor(D / 9.6);
-            for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-                const x = x1 + (i + 0.5) * W / nx, z = z1 + (j + 0.5) * D / nz, n = uid++;
-                lawns.push({ x, z, w: W / nx - 1, d: D / nz - 1 });
-                put('house', x, z, pick(HC, n)); roofs.push({ x, y: 4.2, z, ry: Math.PI / 4, sx: 1, sy: 1, sz: 1, col: pick(RC, n + 50) });
-                trees.push({ x: x - face * 4.4, z: z + 3.6, k: 0.8 + rnd(n + 9) * 0.5 });
-            }
-        } else if (type === 'apts' || type === 'ware') {
-            const k0 = type === 'ware' ? 'ware' : null, cw = type === 'ware' ? 20 : 12.5, cd = type === 'ware' ? 14 : 11.5;
-            const nx = Math.max(1, Math.floor(W / cw)), nz = Math.max(1, Math.floor(D / cd));
-            lawns.push({ x: (x1 + x2) / 2, z: (z1 + z2) / 2, w: W - 1, d: D - 1, plaza: true });
-            for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-                const x = x1 + (i + 0.5) * W / nx, z = z1 + (j + 0.5) * D / nz, n = uid++;
-                put(k0 || ['apt14', 'apt18', 'apt24'][Math.floor(rnd(n) * 3)], x, z, k0 ? 0xffffff : pick(AC, n));
-            }
-        } else if (type === 'shops') {
-            const nx = Math.floor(W / 11), nz = Math.floor(D / 9.5);
-            lawns.push({ x: (x1 + x2) / 2, z: (z1 + z2) / 2, w: W - 1, d: D - 1, plaza: true });
-            for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-                const x = x1 + (i + 0.5) * W / nx, z = z1 + (j + 0.5) * D / nz, n = uid++;
-                put('shop', x, z, pick(HC, n + 7)); awnings.push({ x: x - face * 5.6, y: 3.6, z, col: pick(SC, n) });
-            }
-        } else if (type === 'park') {
-            lawns.push({ x: (x1 + x2) / 2, z: (z1 + z2) / 2, w: W - 1, d: D - 1, park: true });
-            const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
-            paths.push({ x: cx, z: cz, w: W - 2, d: 2.2 }, { x: cx, z: cz, w: 2.2, d: D - 2 });
-            for (let i = 0; i < 9; i++) { const n = uid++; trees.push({ x: x1 + 2 + rnd(n) * (W - 4), z: z1 + 2 + rnd(n + 3) * (D - 4), k: 1 + rnd(n + 5) * 0.7 }); }
-            [[-4, 2.2], [4, -2.2]].forEach(([dx, dz]) => benches.push({ x: cx + dx, z: cz + dz, ry: dz > 0 ? 0 : Math.PI }));
-            lamps.push({ x: cx + 3, z: cz + 3 }, { x: cx - 3, z: cz - 3 });
-        } else if (type === 'gardens') {
-            lawns.push({ x: (x1 + x2) / 2, z: (z1 + z2) / 2, w: W - 1, d: D - 1, park: true });
-            for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { const x = x1 + (i + 0.5) * W / 3, z = z1 + (j + 0.5) * D / 3; paths.push({ x, z, w: W / 3 - 2, d: D / 3 - 2, soil: true }); awnings.push({ x, y: 1.1, z, col: pick(SC, i * 3 + j), shed: true }); }
-        }
-    };
-    const ZB = [[-80, -44], [-32, -12], [0, 20], [32, 52], [64, 92]];
-    const EAST = ['apts', 'houses', 'park', 'apts', 'houses'], WEST = ['ware', 'shops', 'park', 'houses', 'gardens'];
-    ZB.forEach(([z1, z2], i) => { fill(64, 90, z1, z2, EAST[i], 1); fill(-90, -66, z1, z2, WEST[i], -1); });
-    // Parc de l'étang (existant) : allées autour du bassin
-    paths.push({ x: -72, z: 10, w: 12, d: 1.6 }, { x: -72, z: 10, w: 1.6, d: 12 });
-
-    // --- Mobilier urbain : arbres + lampadaires le long des rues
-    const nearCross = (v, list, r) => list.some(c => Math.abs(v - c) < r);
-    H.forEach(([z, x1, x2], hi) => { for (let x = x1 + 7, n = 0; x < x2 - 5; x += 13, n++) { if (nearCross(x, [XW, XE, 0], 9)) continue; [-1, 1].forEach(sg => (n % 2 ? trees : lamps).push({ x, z: z + sg * 4.9, k: 0.8 + rnd(hi * 50 + n) * 0.4 })); } });
-    V.forEach(([x, z1, z2], vi) => { for (let z = z1 + 7, n = 0; z < z2 - 5; z += 13, n++) { if (nearCross(z, H.map(h => h[0]), 9)) continue; [-1, 1].forEach(sg => (n % 2 ? trees : lamps).push({ x: x + sg * 4.9, z, k: 0.8 + rnd(vi * 70 + n) * 0.4 })); } });
-    // --- Pelouses, plazas, allées
-    const lawnMat = new THREE.MeshStandardMaterial({ color: 0x3c8f54, roughness: 1 }), plazaMat = new THREE.MeshStandardMaterial({ color: 0x59667a, roughness: 0.85 });
-    const pathMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.9 }), soilMat = new THREE.MeshStandardMaterial({ color: 0x7c5a3a, roughness: 1 });
-    lawns.forEach(l => addBox(l.w, 0.05, l.d, l.x, 0.03, l.z, l.plaza ? plazaMat : lawnMat));
-    paths.forEach(pt => addBox(pt.w, 0.07, pt.d, pt.x, 0.045, pt.z, pt.soil ? soilMat : pathMat));
-    // --- Bâtiments (instanciés) avec façades à fenêtres lumineuses la nuit
-    Object.keys(CLS).forEach((k, ci) => {
-        const c = CLS[k], [t1, t2] = winTex(c.cols, c.rows, c.style, ci * 97 + 5);
-        const side = new THREE.MeshStandardMaterial({ map: t1, emissiveMap: t2, emissive: 0xffffff, emissiveIntensity: 0.1, roughness: 0.7 });
-        cityWinMats.push(side);
-        const roof = new THREE.MeshStandardMaterial({ color: 0x3f4756, roughness: 0.9 });
-        const geo = new THREE.BoxGeometry(c.w, c.h, c.d); geo.translate(0, c.h / 2, 0);
-        inst(geo, [side, side, roof, roof, side, side], specs[k].map(o => ({ x: o.x, z: o.z, col: o.col })), true);
-    });
-    const roofGeo = new THREE.ConeGeometry(5.6, 2.4, 4); roofGeo.translate(0, 1.2, 0);
-    inst(roofGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), roofs, true);
-    const capGeo = new THREE.BoxGeometry(1, 0.34, 1);
-    inst(capGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), caps, false);
-    const awnGeo = new THREE.BoxGeometry(1.6, 0.25, 8);
-    inst(awnGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }), awnings.filter(a => !a.shed), true);
-    inst(new THREE.BoxGeometry(2, 2.2, 2), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), awnings.filter(a => a.shed).map(a => ({ x: a.x, y: 1.1, z: a.z, col: a.col })), true);
-    // --- Arbres, lampadaires, bancs
-    const trunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 2.2, 6); trunkGeo.translate(0, 1.1, 0);
-    const leafGeo = new THREE.DodecahedronGeometry(1.5, 0); leafGeo.translate(0, 3.2, 0);
-    inst(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x6b3f1d, roughness: 1 }), trees.map(t => ({ x: t.x, z: t.z, sx: t.k, sy: t.k, sz: t.k })), true);
-    inst(leafGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), trees.map((t, i) => ({ x: t.x, z: t.z, sx: t.k, sy: t.k, sz: t.k, ry: i, col: new THREE.Color().setHSL(0.27 + rnd(i) * 0.08, 0.55, 0.26 + rnd(i + 5) * 0.12).getHex() })), true);
-    const poleGeo = new THREE.CylinderGeometry(0.09, 0.13, 5, 6); poleGeo.translate(0, 2.5, 0);
-    inst(poleGeo, new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6, metalness: 0.5 }), lamps.map(l => ({ x: l.x, z: l.z })), true);
-    cityLampMat = new THREE.MeshStandardMaterial({ color: 0xfff1c9, emissive: 0xffd27a, emissiveIntensity: 0.2 });
-    const headGeo = new THREE.SphereGeometry(0.34, 10, 8); headGeo.translate(0, 5.1, 0);
-    inst(headGeo, cityLampMat, lamps.map(l => ({ x: l.x, z: l.z })), false);
-    const benchGeo = new THREE.BoxGeometry(1.9, 0.5, 0.6); benchGeo.translate(0, 0.45, 0);
-    inst(benchGeo, new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 }), benches, true);
-    // --- Panneaux de quartiers
-    const label = (txt, x, y, z, scale = 18) => {
-        const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d');
-        g.fillStyle = 'rgba(15,23,42,0.88)'; g.fillRect(0, 0, 512, 128); g.strokeStyle = '#fbbf24'; g.lineWidth = 6; g.strokeRect(4, 4, 504, 120);
-        g.fillStyle = '#fef3c7'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 256, 66);
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), fog: false }));
-        sp.scale.set(scale, scale / 4, 1); sp.position.set(x, y, z); exteriorGroup.add(sp);
-    };
-    label('🏘️ Quartier de l’Est', 77, 9, -76); label('🎭 Quartier de l’Ouest', -78, 9, -76); label('🛣️ Boulevard Nord', 0, 9, -86);
-    label('🌳 Parc de l’Étang', -72, 4.5, 20, 8); label('🌷 Square de l’Est', 77, 4.5, 20, 8);
-}
-
-// --- STYLE : arbres dans l'herbe, enseignes et auvents sur les façades (la disposition ne change pas) ---
-function applyStylePass() {
-    if (typeof exteriorGroup === 'undefined' || !exteriorGroup || typeof BUILDINGS === 'undefined') return;
-    // Zones à éviter : bâtiments, routes, spots d'activités, étang
-    const avoid = [];
-    BUILDINGS.forEach(b => avoid.push([b.x - b.w / 2 - 3, b.x + b.w / 2 + 3, b.z - b.d / 2 - 3, b.z + b.d / 2 + 3]));
-    avoid.push([-11, 11, -80, 102]);      // avenue et trottoirs
-    avoid.push([-56, -41, -82, 120]);     // route de run, parking
-    avoid.push([-80, -64, 2, 18]);        // étang
-    avoid.push([-20, 20, 102, 130]);      // plage
-    (typeof EXTRA_SPOTS !== 'undefined' ? EXTRA_SPOTS : []).forEach(sp => avoid.push([sp.x - 5, sp.x + 5, sp.z - 5, sp.z + 5]));
-    const free = (x, z) => !avoid.some(a => x > a[0] && x < a[1] && z > a[2] && z < a[3]);
-
-    // 1. Arbres : feuillage en deux cônes, tronc marron
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5b3a1e, roughness: 0.9 });
-    const leafCols = [0x2f5d3a, 0x3c6e47, 0x4f7a52, 0x2b4c35];
-    let seed = 7;
-    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    let placed = 0, tries = 0;
-    while (placed < 45 && tries < 4000) {
-        tries++;
-        const x = -88 + rnd() * 176, z = -90 + rnd() * 215;
-        if (!free(x, z)) continue;
-        const t = 0.8 + rnd() * 0.6;
-        const tree = new THREE.Group();
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22 * t, 0.3 * t, 2.2 * t, 6), trunkMat);
-        trunk.position.y = 1.1 * t;
-        const leafMat = new THREE.MeshStandardMaterial({ color: leafCols[Math.floor(rnd() * leafCols.length)], roughness: 0.8 });
-        const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.8 * t, 3.2 * t, 7), leafMat);
-        c1.position.y = 3.4 * t;
-        const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.3 * t, 2.4 * t, 7), leafMat);
-        c2.position.y = 5.0 * t;
-        [trunk, c1, c2].forEach(m => { m.castShadow = true; tree.add(m); });
-        tree.position.set(x, 0.3, z);
-        exteriorGroup.add(tree);
-        placed++;
-    }
-
-    // 2. Enseignes néon et auvents sur la façade côté route
-    BUILDINGS.forEach(b => {
-        const dir = b.doorSide === 'west' ? -1 : 1;
-        const fx = b.x + dir * (b.w / 2);
-        const col = new THREE.Color(b.color || '#f59e0b');
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.7, Math.min(b.d * 0.7, 9)),
-            new THREE.MeshStandardMaterial({ color: col.clone().lerp(new THREE.Color(0x1f2937), 0.45), emissive: col, emissiveIntensity: 0.35 }));
-        sign.position.set(fx + dir * 0.08, b.h * 0.82, b.z);
-        exteriorGroup.add(sign);
-        const awning = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, Math.min(b.d * 0.8, 10)),
-            new THREE.MeshStandardMaterial({ color: col.clone().lerp(new THREE.Color(0x334155), 0.7), roughness: 0.7 }));
-        awning.position.set(fx + dir * 0.8, b.h * 0.38, b.z);
-        awning.castShadow = true;
-        exteriorGroup.add(awning);
-    });
-}
-setTimeout(applyStylePass, 0);
-
 // --- CONSTRUCTION DE LA GRANDE AVENUE ÉTENDUE & DÉCORÉE ---
 function buildGrandAvenueCity() {
     fountainJets = [];
@@ -3112,7 +2766,7 @@ function buildGrandAvenueCity() {
     exteriorGroup.add(ground);
 
     // Touffes d'herbe 3D (instanciées) en dehors du cœur de ville
-    const inCityCore = (x, z) => (x > -97 && x < 97 && z > -98 && z < 100) || (z >= 95 && x > -62 && x < 62);
+    const inCityCore = (x, z) => (x > -56 && x < 54 && z > -96 && z < 100) || (z >= 95 && x > -62 && x < 62);
     const tuftGeo = new THREE.ConeGeometry(0.16, 0.75, 4);
     tuftGeo.translate(0, 0.37, 0);
     const TUFT_N = 2200;
@@ -3287,41 +2941,24 @@ function buildGrandAvenueCity() {
     // Ouest : traverses vers la route de run + voie devant Marché Noir, Receleur et Labo
     [-26.5, 19, 37.5, 57.5, 75].forEach(zz => addSideRoad(-26.5, zz, 37, zz === 19 ? 3.4 : 4));
     addSideRoad(-28.5, -0.5, 33, 4.6);
+    addSideRoad(-44, 8, 3.5, 48);
 
-    // Sol béton entre les 3 bâtiments de l'ouest (Ruelle Sombre, Receleur, Labo) et leur route
-    const concreteMat = new THREE.MeshStandardMaterial({ color: 0xb9b6ae, roughness: 0.95, metalness: 0.02 });
-    const concreteSlab = new THREE.Mesh(new THREE.BoxGeometry(9, 0.1, 50), concreteMat);
-    concreteSlab.position.set(-36.5, 0.12, 9);
-    concreteSlab.receiveShadow = true;
-    exteriorGroup.add(concreteSlab);
     // Kiosque Lucky Press : petite échoppe
     const lpKiosk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.2, 1.6), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }));
-    lpKiosk.position.set(-40, 1.1, -3);
+    lpKiosk.position.set(-39.5, 1.1, -0.5);
     const lpRoof = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.25, 2.0), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 }));
-    lpRoof.position.set(-40, 2.35, -3);
+    lpRoof.position.set(-39.5, 2.35, -0.5);
     exteriorGroup.add(lpKiosk, lpRoof);
     // Voiture de taxi jaune, garée à côté de la route
     const taxiCar = makeRaceCarMesh(0xfacc15);
-    taxiCar.position.set(-42, 0, 44);
+    taxiCar.position.set(-40, 0, 40);
     exteriorGroup.add(taxiCar);
-    // Sols des activités : champ labouré pour la ferme, dalles pour les autres postes
+    // Repères au sol des nouvelles activités (ferme, taxi, pétanque)
     EXTRA_SPOTS.forEach(sp => {
-        if (sp.id === 'farm') {
-            const soil = new THREE.Mesh(new THREE.PlaneGeometry(12, 9), new THREE.MeshStandardMaterial({ color: 0x6b4f2a, roughness: 1 }));
-            soil.rotation.x = -Math.PI / 2;
-            soil.position.set(sp.x, 0.27, sp.z);
-            exteriorGroup.add(soil);
-            for (let k = -3; k <= 3; k++) {
-                const furrow = new THREE.Mesh(new THREE.BoxGeometry(11, 0.06, 0.5), new THREE.MeshStandardMaterial({ color: 0x4a3218, roughness: 1 }));
-                furrow.position.set(sp.x, 0.3, sp.z + k * 1.2);
-                exteriorGroup.add(furrow);
-            }
-        } else if (sp.id !== 'journal') {
-            const slab = new THREE.Mesh(new THREE.PlaneGeometry(7, 6), new THREE.MeshStandardMaterial({ color: 0x3f4650, roughness: 0.9 }));
-            slab.rotation.x = -Math.PI / 2;
-            slab.position.set(sp.x, 0.27, sp.z);
-            exteriorGroup.add(slab);
-        }
+        const mark = new THREE.Mesh(new THREE.CircleGeometry(3, 24), new THREE.MeshStandardMaterial({ color: sp.color, roughness: 0.9 }));
+        mark.rotation.x = -Math.PI / 2;
+        mark.position.set(sp.x, 0.27, sp.z);
+        exteriorGroup.add(mark);
     });
     // Coin pêche : étang et banc
     const pond = new THREE.Mesh(new THREE.CircleGeometry(4, 32), new THREE.MeshStandardMaterial({ color: 0x0e7490, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.85 }));
@@ -3684,48 +3321,6 @@ function buildGrandAvenueCity() {
     oceanWater.position.set(0, 0.08, 155);
     exteriorGroup.add(oceanWater);
 
-    // Baigneurs adultes en maillot de bain (tenue de plage classique, pieds nus, serviette)
-    setTimeout(() => {
-        const swim = [0xef4444, 0x3b82f6, 0x14b8a6, 0xf59e0b, 0x8b5cf6, 0xec4899];
-        const spots = [[-30, 108], [-18, 112], [-6, 106], [8, 110], [22, 107], [-24, 122], [-10, 126], [14, 124], [30, 121]];
-        spots.forEach((p, i) => {
-            const col = swim[i % swim.length];
-            const rig = createAvatarRig(col, 100 + i);
-            const g = rig.group;
-            const paint = (obj, hex) => { if (obj && obj.traverse) obj.traverse(o => { if (o.isMesh && o.material && o.material.color) o.material.color.setHex(hex); }); };
-            const SKIN = 0xfcd34d;
-            const isWoman = i % 2 === 0;
-            if (isWoman) {
-                // Femme en deux pièces : haut de bikini et bas coloré, peau visible entre les deux, cheveux longs
-                paint(rig.torso, SKIN);
-                paint(rig.legL, col);
-                paint(rig.legR, col);
-                const bikiniTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.26, 0.3), new THREE.MeshStandardMaterial({ color: col, roughness: 0.5 }));
-                bikiniTop.position.set(0, 0.2, 0.14);
-                if (rig.torso && rig.torso.add) rig.torso.add(bikiniTop);
-                const hairCols = [0x7c2d12, 0xfde047, 0x1c1917, 0xb45309, 0xa16207];
-                const longHair = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.95, 0.3), new THREE.MeshStandardMaterial({ color: hairCols[(i / 2) % hairCols.length], roughness: 0.85 }));
-                longHair.position.set(0, -0.35, -0.22);
-                if (rig.head) rig.head.add(longHair);
-            } else {
-                paint(rig.torso, SKIN);   // homme : torse nu, short de bain
-            }
-            paint(rig.armL, SKIN);
-            paint(rig.armR, SKIN);
-            paint(rig.legL, col);     // short de bain coloré
-            paint(rig.legR, col);
-            paint(rig.hat, SKIN);     // pas de chapeau
-            if (rig.hat) rig.hat.visible = false;
-            if (rig.veh) rig.veh.visible = false;
-            if (rig.A && rig.A.shoes) rig.A.shoes.color.setHex(SKIN); // pieds nus
-            g.position.set(p[0], 0.24, p[1]);
-            g.rotation.y = (i * 1.3) % 6.28;
-            exteriorGroup.add(g);
-            const towel = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.03, 0.9), new THREE.MeshStandardMaterial({ color: swim[(i + 2) % swim.length], roughness: 0.9 }));
-            towel.position.set(p[0], 0.27, p[1] + 1.2);
-            exteriorGroup.add(towel);
-        });
-    }, 0);
     // Pancarte d'entrée Plage Nudiste
     const beachSignTex = makeCanvasTexture(512, 128, (ctx) => {
         ctx.fillStyle = '#78350f';
@@ -3772,6 +3367,72 @@ function buildGrandAvenueCity() {
         );
         umbrella.position.set(bx + 1.3, 2.75, bz - 1.1);
         exteriorGroup.add(pole, umbrella);
+    });
+
+    // Baigneuses sur le sable (silhouettes détente, volumes corps)
+    const beachSkinTones = [0xfcd9b6, 0xf5c6a5, 0xe8b48a, 0xd4a574];
+    const beachHairTones = [0x1c1917, 0x78350f, 0xb45309, 0xfef3c7, 0x7c2d12];
+    function makeBeachSunbather(skinHex, hairHex, pose) {
+        const g = new THREE.Group();
+        const skin = new THREE.MeshStandardMaterial({ color: skinHex, roughness: 0.55 });
+        const hair = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.8 });
+        const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
+            const m = new THREE.Mesh(geo, mat);
+            m.position.set(x, y, z);
+            m.rotation.set(rx, ry, rz);
+            m.castShadow = true;
+            g.add(m);
+            return m;
+        };
+        add(new THREE.BoxGeometry(0.72, 0.95, 0.38), skin, 0, 1.28, 0);
+        add(new THREE.BoxGeometry(0.58, 0.58, 0.58), skin, 0, 2.05, 0);
+        add(new THREE.BoxGeometry(0.62, 0.18, 0.62), hair, 0, 2.38, 0);
+        add(new THREE.BoxGeometry(0.62, 0.35, 0.12), hair, 0, 2.15, -0.28);
+        add(new THREE.BoxGeometry(0.08, 0.08, 0.03), new THREE.MeshStandardMaterial({ color: 0x0f172a }), -0.12, 2.08, 0.3);
+        add(new THREE.BoxGeometry(0.08, 0.08, 0.03), new THREE.MeshStandardMaterial({ color: 0x0f172a }), 0.12, 2.08, 0.3);
+        const bustL = add(new THREE.SphereGeometry(0.2, 12, 10), skin, -0.2, 1.55, 0.22);
+        const bustR = add(new THREE.SphereGeometry(0.2, 12, 10), skin, 0.2, 1.55, 0.22);
+        bustL.scale.set(1.05, 0.95, 1.15);
+        bustR.scale.set(1.05, 0.95, 1.15);
+        add(new THREE.BoxGeometry(0.78, 0.55, 0.42), skin, 0, 0.72, 0);
+        const hipL = add(new THREE.SphereGeometry(0.22, 12, 10), skin, -0.22, 0.78, -0.18);
+        const hipR = add(new THREE.SphereGeometry(0.22, 12, 10), skin, 0.22, 0.78, -0.18);
+        hipL.scale.set(1.1, 1.05, 1.25);
+        hipR.scale.set(1.1, 1.05, 1.25);
+        add(new THREE.CylinderGeometry(0.12, 0.1, 0.85, 10), skin, -0.2, 0.28, 0.05);
+        add(new THREE.CylinderGeometry(0.12, 0.1, 0.85, 10), skin, 0.2, 0.28, 0.05);
+        const armL = add(new THREE.CylinderGeometry(0.09, 0.08, 0.7, 10), skin, -0.48, 1.35, 0);
+        const armR = add(new THREE.CylinderGeometry(0.09, 0.08, 0.7, 10), skin, 0.48, 1.35, 0);
+        if (pose === 'lie') {
+            g.rotation.x = -Math.PI / 2;
+            g.position.y = 0.35;
+            armL.rotation.z = 0.4;
+            armR.rotation.z = -0.4;
+        } else if (pose === 'sit') {
+            armL.rotation.z = 0.6;
+            armR.rotation.z = -0.35;
+        } else {
+            armL.rotation.z = 0.25;
+            armR.rotation.z = -0.15;
+        }
+        g.userData.bustL = bustL;
+        g.userData.bustR = bustR;
+        return g;
+    }
+    const beachSpots = [
+        { x: -15.5, z: 109.5, yaw: 0.4, pose: 'lie', skin: 0, hair: 1 },
+        { x: -5.5, z: 115.2, yaw: -0.6, pose: 'sit', skin: 1, hair: 0 },
+        { x: 8.5, z: 110.5, yaw: 2.8, pose: 'stand', skin: 2, hair: 3 },
+        { x: 17.5, z: 117.0, yaw: 1.2, pose: 'lie', skin: 3, hair: 2 },
+        { x: 2.0, z: 112.0, yaw: -1.8, pose: 'sit', skin: 0, hair: 4 }
+    ];
+    beachSpots.forEach((s) => {
+        const b = makeBeachSunbather(beachSkinTones[s.skin % beachSkinTones.length], beachHairTones[s.hair % beachHairTones.length], s.pose);
+        b.position.x = s.x;
+        b.position.z = s.z;
+        if (s.pose !== 'lie') b.position.y = 0.22;
+        b.rotation.y = s.yaw;
+        exteriorGroup.add(b);
     });
 }
 
@@ -4469,7 +4130,7 @@ function despawnThief() {
     thiefNPC.active = false;
     thiefNPC.chasing = false;
     thiefNPC.robberyPromptOpen = false;
-    thiefNPC.nextSpawnAt = Date.now() + 240000;
+    thiefNPC.nextSpawnAt = Date.now() + 180000;
     if (thiefNPC.mesh) thiefNPC.mesh.visible = false;
 }
 
@@ -4888,6 +4549,18 @@ function buildRealisticBuilding(b) {
                 group.add(win);
             });
         }
+    } else if (b.doorSide === 'south') {
+        const faceZ = b.d / 2;
+        doorMesh.position.set(0, doorH / 2 + 0.2, faceZ + 0.15);
+        awningMesh.position.set(0, doorH + 0.4, faceZ + 1.0);
+        signBoard.position.set(0, doorH + 2.0, faceZ + 0.35);
+        padMesh.position.set(0, 0.24, faceZ + 2.2);
+
+        [-6.2, 6.2].forEach(wx => {
+            const win = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.6, 0.25), winMat);
+            win.position.set(wx, 3.0, faceZ + 0.1);
+            group.add(win);
+        });
     } else if (b.doorSide === 'north') {
         const faceZ = -b.d / 2;
         doorMesh.position.set(0, doorH / 2 + 0.2, faceZ - 0.15);
@@ -5441,7 +5114,7 @@ function buildDetailedStation3D(buildingId, st, accentHex) {
         interiorAnimatedMeshes.push({ mesh: vat1, type: 'hoverY', baseY: 1.45, speed: 2.5 });
         interiorAnimatedMeshes.push({ mesh: vat2, type: 'hoverY', baseY: 1.45, speed: 3.1 });
         g.add(table, vat1, vat2);
-    } else if (st.id === 'ins_life' || st.id === 'ins_auto') {
+    } else if (st.id === 'ins_life' || st.id === 'ins_auto' || st.id === 'ins_bld') {
         const desk = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.0, 1.1), darkWood);
         desk.position.y = 0.5;
         const shield = new THREE.Mesh(
@@ -5702,6 +5375,7 @@ function enterBuilding(b, silent = false) {
 function exitCurrentBuilding() {
     if (!playerState.currentBuilding) return;
     if (vipSeat) return showToast('🛋️ Tu profites encore de ton carré VIP...', 'info');
+    if (typeof isHospitalized === 'function' && isHospitalized()) return showToast('🏥 Tu es sous surveillance médicale, attends la fin du décompte.', 'error');
     if (isInPrison()) {
         return showToast('⛓️ Les barreaux sont verrouillés ! Attends la fin du décompte.', 'error');
     }
@@ -6628,6 +6302,550 @@ function closeEventModal() {
     document.getElementById('event-modal')?.classList.add('hidden');
 }
 
+// ===================== POKER MULTIJOUEUR (Texas Hold'em simplifié) =====================
+// Table partagée : rooms/{salon}/poker/table ; cartes des mains : rooms/{salon}/poker/hands/{id}
+const POKER_CFG = { buyIn: 20000, sb: 250, bb: 500, maxSeats: 6, turnSec: 30 };
+const PK_RANKS = '23456789TJQKA';
+const PK_SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
+const PK_NAMES = ['Carte haute', 'Une paire', 'Deux paires', 'Brelan', 'Quinte', 'Couleur', 'Full', 'Carré', 'Quinte flush'];
+const PK_PHASE = { preflop: 'Pré-flop', flop: 'Flop', turn: 'Turn', river: 'River', showdown: 'Abattage' };
+let pkTableCache = null;
+let pkUnsub = null;
+let pkHands = {};
+let pkFetching = {};
+let pkBusy = false;
+let pkCashingOut = false;
+let pkLastCleanId = null;
+const pkClone = o => JSON.parse(JSON.stringify(o));
+const pkRoom = () => playerState.roomCode || 'VILLE1';
+const pkMe = () => (window.FirebaseBridge && window.FirebaseBridge.uid) || null;
+const pkNow = () => syncTime();
+
+// Firebase supprime les objets vides : on remet les champs manquants
+function pkNorm(v) {
+    if (!v) return null;
+    const t = pkClone(v);
+    t.seats = t.seats || {};
+    if (t.hand) {
+        const h = t.hand;
+        h.order = Array.isArray(h.order) ? h.order : Object.values(h.order || {});
+        h.folded = h.folded || {}; h.allin = h.allin || {}; h.needAct = h.needAct || {};
+        h.bets = h.bets || {}; h.total = h.total || {};
+        h.shown = h.shown || 0; h.currentBet = h.currentBet || 0;
+    }
+    if (t.last) t.last.list = t.last.list || [];
+    return t;
+}
+
+// --- Cartes et évaluation ---
+function pkDeck() {
+    const d = [];
+    for (const r of PK_RANKS) for (const s of 'shdc') d.push(r + s);
+    for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
+    return d;
+}
+function pkCard(c) {
+    const red = c[1] === 'h' || c[1] === 'd';
+    return `<span class="inline-block bg-white ${red ? 'text-rose-600' : 'text-slate-900'} font-extrabold rounded px-1.5 py-0.5 text-sm mr-1">${c[0] === 'T' ? '10' : c[0]}${PK_SUIT[c[1]]}</span>`;
+}
+function pkEval5(cards) {
+    const vals = cards.map(c => PK_RANKS.indexOf(c[0])).sort((a, b) => b - a);
+    const flush = cards.every(c => c[1] === cards[0][1]);
+    const counts = {};
+    vals.forEach(v => { counts[v] = (counts[v] || 0) + 1; });
+    const groups = Object.keys(counts).map(Number).sort((a, b) => counts[b] - counts[a] || b - a);
+    const cnt = groups.map(g => counts[g]);
+    let straight = -1;
+    if (new Set(vals).size === 5) {
+        if (vals[0] - vals[4] === 4) straight = vals[0];
+        else if (vals.join() === '12,3,2,1,0') straight = 3; // quinte A-5
+    }
+    if (flush && straight >= 0) return [8, straight];
+    if (cnt[0] === 4) return [7, groups[0], groups[1]];
+    if (cnt[0] === 3 && cnt[1] === 2) return [6, groups[0], groups[1]];
+    if (flush) return [5, ...vals];
+    if (straight >= 0) return [4, straight];
+    if (cnt[0] === 3) return [3, groups[0], groups[1], groups[2]];
+    if (cnt[0] === 2 && cnt[1] === 2) return [2, groups[0], groups[1], groups[2]];
+    if (cnt[0] === 2) return [1, groups[0], groups[1], groups[2], groups[3]];
+    return [0, ...vals];
+}
+function pkCmp(a, b) {
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        const d = (a[i] ?? -1) - (b[i] ?? -1);
+        if (d) return d;
+    }
+    return 0;
+}
+function pkBest(cards) {
+    let best = null;
+    for (let a = 0; a < cards.length; a++) for (let b = a + 1; b < cards.length; b++) {
+        const s = pkEval5(cards.filter((_, i) => i !== a && i !== b));
+        if (!best || pkCmp(s, best) > 0) best = s;
+    }
+    return best;
+}
+// Pots principal et secondaires (à cause des all-in)
+function pkPots(h) {
+    const totals = h.total;
+    const levels = [...new Set(Object.values(totals).filter(v => v > 0))].sort((a, b) => a - b);
+    const pots = []; let prev = 0;
+    levels.forEach(L => {
+        let amount = 0;
+        Object.keys(totals).forEach(u => { amount += Math.max(0, Math.min(totals[u], L) - prev); });
+        const eligible = Object.keys(totals).filter(u => totals[u] >= L && !h.folded[u]);
+        if (amount > 0 && eligible.length) pots.push({ amount, eligible });
+        prev = L;
+    });
+    return pots;
+}
+// Calcule qui gagne quoi à l'abattage (déterministe : tous les clients trouvent le même résultat)
+function pkShowdown(h, hands) {
+    const live = h.order.filter(u => !h.folded[u]);
+    const score = {}, desc = {};
+    live.forEach(u => {
+        score[u] = pkBest([...hands.hole[u], ...hands.board]);
+        desc[u] = PK_NAMES[score[u][0]];
+    });
+    const award = {};
+    pkPots(h).forEach(pot => {
+        let best = null, winners = [];
+        pot.eligible.forEach(u => {
+            if (!score[u]) return;
+            if (!best || pkCmp(score[u], best) > 0) { best = score[u]; winners = [u]; }
+            else if (pkCmp(score[u], best) === 0) winners.push(u);
+        });
+        if (!winners.length) return;
+        const share = Math.floor(pot.amount / winners.length);
+        const rem = pot.amount - share * winners.length;
+        winners.forEach((u, i) => { award[u] = (award[u] || 0) + share + (i === 0 ? rem : 0); });
+    });
+    return Object.keys(award).map(u => ({ uid: u, amt: award[u], desc: desc[u] || '' }));
+}
+
+// --- Déroulé d'une main (fonctions appelées à l'intérieur d'une transaction) ---
+function pkNeedNext(h, startIdx) {
+    const n = h.order.length;
+    for (let k = 0; k < n; k++) {
+        const u = h.order[(startIdx + k) % n];
+        if (h.needAct[u]) return u;
+    }
+    return null;
+}
+function pkAdvance(t, h, now, startIdx) {
+    const live = h.order.filter(u => !h.folded[u]);
+    if (live.length <= 1) {
+        const pot = Object.values(h.total).reduce((a, b) => a + b, 0);
+        if (live[0] && t.seats[live[0]]) t.seats[live[0]].stack += pot;
+        t.last = { id: h.id, list: live[0] ? [{ uid: live[0], name: (t.seats[live[0]] || {}).name || '?', amt: pot, desc: 'Les autres se sont couchés' }] : [] };
+        t.hand = null; t.lastEndAt = now;
+        return 'end';
+    }
+    if (Object.keys(h.needAct).length) {
+        h.toAct = pkNeedNext(h, startIdx);
+        h.deadline = now + POKER_CFG.turnSec * 1000;
+        return 'wait';
+    }
+    if (h.phase === 'river') {
+        h.phase = 'showdown'; h.toAct = null; h.deadline = now;
+        return 'showdown';
+    }
+    const nxt = { preflop: 'flop', flop: 'turn', turn: 'river' }[h.phase];
+    h.phase = nxt;
+    h.shown = { flop: 3, turn: 4, river: 5 }[nxt];
+    h.bets = {}; h.order.forEach(u => { h.bets[u] = 0; });
+    h.currentBet = 0; h.lastRaise = POKER_CFG.bb;
+    h.needAct = {};
+    h.order.forEach(u => { if (!h.folded[u] && !h.allin[u]) h.needAct[u] = true; });
+    return pkAdvance(t, h, now, 0);
+}
+function pkApply(t, h, u, kind, amt, now) {
+    const s = t.seats[u];
+    if (!s) return false;
+    const i = h.order.indexOf(u);
+    const toCall = h.currentBet - (h.bets[u] || 0);
+    const put = x => {
+        const p = Math.max(0, Math.min(x, s.stack));
+        s.stack -= p;
+        h.bets[u] = (h.bets[u] || 0) + p;
+        h.total[u] = (h.total[u] || 0) + p;
+        if (s.stack === 0) h.allin[u] = true;
+    };
+    if (kind === 'fold') { h.folded[u] = true; delete h.needAct[u]; }
+    else if (kind === 'check') { if (toCall > 0) return false; delete h.needAct[u]; }
+    else if (kind === 'call') { put(toCall); delete h.needAct[u]; }
+    else if (kind === 'raise' || kind === 'allin') {
+        const prevBet = h.currentBet;
+        const cur = h.bets[u] || 0;
+        const target = kind === 'allin' ? cur + s.stack : prevBet + amt;
+        put(Math.min(target, cur + s.stack) - cur);
+        if (h.bets[u] > prevBet) {
+            h.currentBet = h.bets[u];
+            h.lastRaise = h.currentBet - prevBet;
+            h.needAct = {};
+            h.order.forEach(x => { if (x !== u && !h.folded[x] && !h.allin[x]) h.needAct[x] = true; });
+        }
+        delete h.needAct[u];
+    } else return false;
+    pkAdvance(t, h, now, (i + 1) % h.order.length);
+    return true;
+}
+
+// --- Actions des joueurs ---
+async function pkStartHand() {
+    const br = window.FirebaseBridge;
+    if (!br || !br.ready) return;
+    const cands = {};
+    const now = pkNow();
+    const res = await br.pokerTxn(pkRoom(), cur => {
+        const t = pkNorm(cur);
+        if (!t || t.hand) return undefined;
+        const seated = Object.keys(t.seats).filter(u => t.seats[u].stack > 0 && !t.seats[u].leaving)
+            .sort((a, b) => t.seats[a].pos - t.seats[b].pos);
+        if (seated.length < 2) return undefined;
+        const dealer = seated[(seated.indexOf(t.dealer) + 1) % seated.length];
+        const di = seated.indexOf(dealer);
+        const order = [...seated.slice(di + 1), ...seated.slice(0, di + 1)]; // SB en premier, donneur en dernier
+        const id = 'h' + now + '_' + Math.floor(Math.random() * 1e6);
+        const deck = pkDeck();
+        const hole = {};
+        order.forEach((u, k) => { hole[u] = [deck[2 * k], deck[2 * k + 1]]; });
+        const board = deck.slice(2 * order.length, 2 * order.length + 5);
+        cands[id] = { hole, board };
+        const h = { id, phase: 'preflop', shown: 0, order, folded: {}, allin: {}, needAct: {}, bets: {}, total: {},
+            currentBet: POKER_CFG.bb, lastRaise: POKER_CFG.bb, startedAt: now, deadline: now, toAct: null };
+        order.forEach(u => { h.bets[u] = 0; h.total[u] = 0; });
+        const post = (u, amt) => {
+            const s = t.seats[u];
+            const p = Math.min(amt, s.stack);
+            s.stack -= p; h.bets[u] += p; h.total[u] += p;
+            if (s.stack === 0) h.allin[u] = true;
+        };
+        post(order[0], POKER_CFG.sb);
+        post(order[1], POKER_CFG.bb);
+        order.forEach(u => { if (!h.folded[u] && !h.allin[u]) h.needAct[u] = true; });
+        t.dealer = dealer;
+        t.hand = h;
+        pkAdvance(t, h, now, 2 % order.length);
+        return t;
+    });
+    if (res && res.committed) {
+        const v = res.snapshot.val();
+        const c = v && v.hand && cands[v.hand.id];
+        if (c) await br.pokerSet(`rooms/${pkRoom()}/poker/hands/${v.hand.id}`, c);
+    }
+}
+async function pkDoAction(kind, amt = 0) {
+    const br = window.FirebaseBridge;
+    const me = pkMe();
+    if (!br || !me || pkBusy) return;
+    pkBusy = true;
+    try {
+        await br.pokerTxn(pkRoom(), cur => {
+            const t = pkNorm(cur);
+            if (!t || !t.hand || t.hand.phase === 'showdown' || t.hand.toAct !== me) return undefined;
+            if (!pkApply(t, t.hand, me, kind, amt, pkNow())) return undefined;
+            return t;
+        });
+    } finally { pkBusy = false; }
+}
+async function pkTimeout() {
+    const br = window.FirebaseBridge;
+    if (!br || pkBusy) return;
+    pkBusy = true;
+    try {
+        await br.pokerTxn(pkRoom(), cur => {
+            const t = pkNorm(cur);
+            if (!t || !t.hand || t.hand.phase === 'showdown' || !t.hand.toAct) return undefined;
+            const h = t.hand, now = pkNow();
+            if (now < (h.deadline || 0) + 2000) return undefined;
+            const u = h.toAct;
+            const toCall = h.currentBet - (h.bets[u] || 0);
+            if (!pkApply(t, h, u, toCall > 0 ? 'fold' : 'check', 0, now)) return undefined;
+            return t;
+        });
+    } finally { pkBusy = false; }
+}
+async function pkResolveHand(handId) {
+    const br = window.FirebaseBridge;
+    if (!br || pkFetching['res' + handId]) return;
+    pkFetching['res' + handId] = true;
+    try {
+        let hands = pkHands[handId];
+        if (!hands) {
+            hands = await br.pokerGet(`rooms/${pkRoom()}/poker/hands/${handId}`);
+            if (!hands || !hands.hole) return;
+            pkHands[handId] = hands;
+        }
+        const cur = pkTableCache;
+        if (!cur || !cur.hand || cur.hand.id !== handId || cur.hand.phase !== 'showdown') return;
+        const awards = pkShowdown(cur.hand, hands);
+        const board = hands.board, hole = hands.hole;
+        await br.pokerTxn(pkRoom(), c2 => {
+            const t = pkNorm(c2);
+            if (!t || !t.hand || t.hand.id !== handId || t.hand.phase !== 'showdown') return undefined;
+            awards.forEach(a => { if (t.seats[a.uid]) t.seats[a.uid].stack += a.amt; });
+            t.last = { id: handId, board, hole, list: awards.map(a => ({ uid: a.uid, name: (t.seats[a.uid] || {}).name || '?', amt: a.amt, desc: a.desc })) };
+            t.hand = null; t.lastEndAt = pkNow();
+            return t;
+        });
+    } finally { pkFetching['res' + handId] = false; }
+}
+async function pkEnsureHands(h) {
+    if (pkHands[h.id] || pkFetching[h.id]) return;
+    pkFetching[h.id] = true;
+    try {
+        const v = await window.FirebaseBridge.pokerGet(`rooms/${pkRoom()}/poker/hands/${h.id}`);
+        if (v && v.hole) pkHands[h.id] = v;
+    } finally { pkFetching[h.id] = false; }
+}
+async function pkAbortHand(id) {
+    const br = window.FirebaseBridge;
+    if (!br) return;
+    await br.pokerTxn(pkRoom(), cur => {
+        const t = pkNorm(cur);
+        if (!t || !t.hand || t.hand.id !== id) return undefined;
+        Object.keys(t.hand.total).forEach(u => { if (t.seats[u]) t.seats[u].stack += t.hand.total[u]; });
+        t.hand = null; t.lastEndAt = pkNow();
+        t.last = { id, list: [], aborted: true };
+        return t;
+    });
+}
+
+// --- Asseoir / quitter / encaisser ---
+async function pkSit() {
+    const me = pkMe();
+    if (!me) return;
+    const seatedNow = pkTableCache ? Object.keys(pkTableCache.seats).length : 0;
+    let want;
+    if (seatedNow > 0) {
+        want = (pkTableCache.buyIn) || POKER_CFG.buyIn;
+    } else {
+        want = Math.floor(Number(document.getElementById('poker-buyin-input')?.value));
+        if (!Number.isFinite(want) || want < 5000) return showToast('❌ L’entrée minimale est de 5 000 €.', 'error');
+        if (want > 1000000000) return showToast('❌ Entrée trop élevée.', 'error');
+    }
+    if (playerState.money < want) return showToast(`❌ Il te faut ${fmtEur(want)} € en cash pour t’asseoir !`, 'error');
+    const name = playerState.name || 'Joueur';
+    let stake = want;
+    const res = await window.FirebaseBridge.pokerTxn(pkRoom(), cur => {
+        const t = pkNorm(cur) || { seats: {}, hand: null, dealer: null, last: null };
+        if (t.seats[me]) return undefined;
+        if (Object.keys(t.seats).length >= POKER_CFG.maxSeats) return undefined;
+        if (Object.keys(t.seats).length === 0) t.buyIn = want;   // le premier joueur fixe l'entrée
+        stake = t.buyIn || POKER_CFG.buyIn;
+        if (playerState.money < stake) return undefined;
+        const used = Object.values(t.seats).map(s => s.pos);
+        let pos = 0; while (used.includes(pos)) pos++;
+        t.seats[me] = { name, stack: stake, pos };
+        return t;
+    });
+    if (res && res.committed) {
+        playerState.money -= stake;
+        showToast(`🃏 Tu t’assieds : ${fmtEur(stake)} € de jetons.`, 'success');
+        updateHUD(); saveGame(true);
+    } else showToast('❌ Impossible de t’asseoir : table pleine, déjà assis, ou cash insuffisant pour l’entrée.', 'error');
+}
+async function pkLeave() {
+    const me = pkMe();
+    if (!me) return;
+    const res = await window.FirebaseBridge.pokerTxn(pkRoom(), cur => {
+        const t = pkNorm(cur);
+        if (!t || !t.seats[me]) return undefined;
+        t.seats[me].leaving = true;
+        return t;
+    });
+    if (res && res.committed) showToast('🃏 Tu quittes la table : tes jetons seront encaissés à la fin de ta main.', 'info');
+}
+async function pkCashOut() {
+    const br = window.FirebaseBridge;
+    const me = pkMe();
+    if (!br || !me || pkCashingOut) return;
+    pkCashingOut = true;
+    let got = 0;
+    try {
+        const res = await br.pokerTxn(pkRoom(), cur => {
+            const t = pkNorm(cur);
+            if (!t || !t.seats[me] || !t.seats[me].leaving) return undefined;
+            if (t.hand && t.hand.order.includes(me) && !t.hand.folded[me]) return undefined;
+            got = t.seats[me].stack;
+            delete t.seats[me];
+            if (!Object.keys(t.seats).length) t.buyIn = null;
+            return t;
+        });
+        if (res && res.committed) {
+            if (got > 0) { playerState.money += got; showToast(`💵 Jetons encaissés : +${fmtEur(got)} € en cash.`, 'success'); }
+            updateHUD(); saveGame(true);
+        }
+    } finally { pkCashingOut = false; }
+}
+
+// --- Boucle : démarre les mains, gère les délais, les abattages et les départs ---
+function pkTick() {
+    const br = window.FirebaseBridge;
+    if (!br || !br.ready) return;
+    if (!pkUnsub) pkUnsub = br.pokerSubscribe(pkRoom(), v => { pkTableCache = pkNorm(v); pkRender(); });
+    const t = pkTableCache;
+    const me = pkMe();
+    const now = pkNow();
+    if (t) {
+        if (!t.hand) {
+            const ready = Object.values(t.seats).filter(s => s.stack > 0 && !s.leaving).length;
+            if (ready >= 2 && now - (t.lastEndAt || 0) > 3000 && Math.random() < 0.5) pkStartHand();
+            if (t.last && t.last.id && pkLastCleanId !== t.last.id) {
+                pkLastCleanId = t.last.id;
+                br.pokerSet(`rooms/${pkRoom()}/poker/hands/${t.last.id}`, null);
+            }
+        } else {
+            const h = t.hand;
+            if (h.phase === 'showdown') pkResolveHand(h.id);
+            else {
+                pkEnsureHands(h);
+                if (!pkHands[h.id] && now - (h.startedAt || 0) > 12000) pkAbortHand(h.id);
+                else if (h.toAct && now > (h.deadline || 0) + 2000) pkTimeout();
+            }
+        }
+        const mine = me && t.seats[me];
+        if (mine && mine.leaving && (!t.hand || !t.hand.order.includes(me) || t.hand.folded[me])) pkCashOut();
+    }
+    pkRender();
+}
+setInterval(pkTick, 1000);
+
+// --- Interface : fenêtre du poker ---
+function openPokerModal() {
+    let m = document.getElementById('poker-modal');
+    if (!m) {
+        m = document.createElement('div');
+        m.id = 'poker-modal';
+        m.style.cssText = 'position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:12px';
+        m.innerHTML = `<div id="poker-box" class="bg-slate-950 border border-emerald-400/60 rounded-2xl p-4 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl text-xs text-slate-100">
+            <div class="flex justify-between items-center mb-2">
+                <div class="font-game text-lg font-bold text-emerald-300">🃏 Poker multijoueur</div>
+                <button onclick="closePokerModal()" class="bg-slate-800 hover:bg-slate-700 px-3 py-1 rounded-xl font-bold">✕ Fermer</button>
+            </div>
+            <div id="pk-info" class="text-[11px] text-slate-400 mb-2"></div>
+            <div id="pk-last"></div>
+            <div id="pk-table"></div>
+            <div id="pk-seats" class="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-2"></div>
+            <div id="pk-mine"></div>
+            <div id="pk-ctl"></div>
+            <div id="pk-seatctl" class="mt-2"></div>
+        </div>`;
+        m.onclick = e => { if (e.target === m) closePokerModal(); };
+        document.body.appendChild(m);
+    }
+    m.style.display = 'flex';
+    pkRender();
+}
+function closePokerModal() {
+    const m = document.getElementById('poker-modal');
+    if (m) m.style.display = 'none';
+}
+function pkSet(id, html) {
+    const el = document.getElementById(id);
+    if (el && el.dataset.k !== html) { el.dataset.k = html; el.innerHTML = html; }
+}
+function pkRender() {
+    const m = document.getElementById('poker-modal');
+    if (!m || m.style.display === 'none') return;
+    const br = window.FirebaseBridge;
+    if (!br || !br.ready) {
+        pkSet('pk-info', 'Le poker demande la connexion au salon en ligne.');
+        ['pk-last', 'pk-table', 'pk-seats', 'pk-mine', 'pk-ctl', 'pk-seatctl'].forEach(id => pkSet(id, ''));
+        return;
+    }
+    const t = pkTableCache || { seats: {}, hand: null, last: null };
+    const me = pkMe();
+    const h = t.hand;
+    const seats = Object.entries(t.seats).sort((a, b) => a[1].pos - b[1].pos);
+    const stake = t.buyIn || POKER_CFG.buyIn;
+    const hands = h ? pkHands[h.id] : null;
+    const pot = h ? Object.values(h.total).reduce((a, b) => a + b, 0) : 0;
+    const board = h ? (hands ? hands.board.slice(0, h.shown) : []) : (t.last && t.last.board ? t.last.board : []);
+    const mine = me && hands && hands.hole ? hands.hole[me] : null;
+    const reveal = h && h.phase === 'showdown' && hands;
+    const seatHtml = seats.map(([uid, s]) => {
+        const folded = h && h.folded[uid];
+        const allin = h && h.allin[uid];
+        const bet = h ? (h.bets[uid] || 0) : 0;
+        const turn = h && h.toAct === uid;
+        const cards = reveal && !folded && hands.hole[uid] ? hands.hole[uid].map(pkCard).join('') : '';
+        const status = !h ? '' : folded ? 'Couché' : allin ? 'All-in' : bet > 0 ? `Mise ${fmtEur(bet)} €` : '';
+        return `<div class="rounded-xl border ${turn ? 'border-amber-400' : 'border-slate-700'} p-2 ${folded ? 'opacity-40' : ''}">
+            <div class="font-bold">${escapeHtml(s.name || '?')}${uid === me ? ' (toi)' : ''}</div>
+            <div class="text-amber-300 font-bold">${fmtEur(s.stack)} €</div>
+            <div class="text-[10px] text-slate-400">${status}${turn ? ' • à toi de jouer' : ''}${s.leaving ? ' • quitte la table' : ''}</div>
+            ${cards ? `<div class="mt-1">${cards}</div>` : ''}
+        </div>`;
+    }).join('');
+    const mineSeat = me && t.seats[me];
+    let controls = '';
+    if (h && mineSeat && h.toAct === me) {
+        const toCall = h.currentBet - (h.bets[me] || 0);
+        const secs = Math.max(0, Math.ceil(((h.deadline || 0) - pkNow()) / 1000));
+        const bb = POKER_CFG.bb;
+        const btn = 'bg-slate-800 hover:bg-slate-700 font-bold px-3 py-2 rounded-xl';
+        controls = `<div class="text-amber-300 font-bold mb-1">⏱ ${secs} s pour jouer</div>
+            <div class="flex flex-wrap gap-1.5">
+                ${toCall > 0
+                    ? `<button onclick="pkDoAction('call')" class="bg-emerald-600 hover:bg-emerald-500 font-bold px-3 py-2 rounded-xl">Suivre ${fmtEur(Math.min(toCall, mineSeat.stack))} €</button>`
+                    : `<button onclick="pkDoAction('check')" class="bg-emerald-600 hover:bg-emerald-500 font-bold px-3 py-2 rounded-xl">Checker</button>`}
+                <button onclick="pkDoAction('raise', ${bb})" class="${btn}">Relancer +${fmtEur(bb)}</button>
+                <button onclick="pkDoAction('raise', ${bb * 2})" class="${btn}">+${fmtEur(bb * 2)}</button>
+                <button onclick="pkDoAction('raise', ${bb * 5})" class="${btn}">+${fmtEur(bb * 5)}</button>
+                <button onclick="pkDoAction('allin')" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-2 rounded-xl">All-in</button>
+                <button onclick="pkDoAction('fold')" class="bg-rose-700 hover:bg-rose-600 font-bold px-3 py-2 rounded-xl">Se coucher</button>
+            </div>`;
+    }
+    let seatCtl = '';
+    if (!mineSeat) {
+        seatCtl = seats.length === 0
+            ? `<div class="flex flex-wrap gap-2 items-center">
+                   <input id="poker-buyin-input" type="number" min="5000" step="1000" value="20000" class="w-36 bg-slate-950 border border-emerald-400/60 rounded-xl px-3 py-2 font-extrabold text-emerald-200 text-center">
+                   <button onclick="pkSit()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 font-bold py-2.5 rounded-xl">Fixer l’entrée et t’asseoir</button>
+               </div>`
+            : `<button onclick="pkSit()" class="w-full bg-emerald-600 hover:bg-emerald-500 font-bold py-2.5 rounded-xl">S’asseoir (${fmtEur(stake)} € en cash)</button>`;
+    } else {
+        seatCtl = mineSeat.leaving
+            ? '<div class="text-slate-300">Tu pars : tes jetons seront encaissés à la fin de ta main.</div>'
+            : '<button onclick="pkLeave()" class="w-full bg-slate-800 hover:bg-slate-700 font-bold py-2.5 rounded-xl">Quitter la table (jetons → cash)</button>';
+    }
+    const last = t.last && t.last.list && t.last.list.length
+        ? `<div class="text-emerald-300 font-bold mb-2">🏆 Dernière main : ${t.last.list.map(w => `${escapeHtml(w.name || '?')} +${fmtEur(w.amt)} € (${escapeHtml(w.desc || '')})`).join(' • ')}</div>`
+        : '';
+    const info = seats.length
+        ? `Entrée de la table : ${fmtEur(stake)} € (fixée par le premier joueur) • Blindes ${fmtEur(POKER_CFG.sb)} / ${fmtEur(POKER_CFG.bb)} € • 6 places max`
+        : `Table vide : le premier joueur fixe l’entrée • Blindes ${fmtEur(POKER_CFG.sb)} / ${fmtEur(POKER_CFG.bb)} € • 6 places max`;
+    pkSet('pk-info', info);
+    pkSet('pk-last', last);
+    pkSet('pk-table', `<div class="bg-emerald-950/60 border border-emerald-500/40 rounded-2xl p-3 mb-2 text-center">
+            <div class="text-amber-300 font-bold mb-2">Pot : ${fmtEur(pot)} € • ${h ? PK_PHASE[h.phase] : 'En attente de joueurs'}</div>
+            <div class="min-h-[2rem]">${board.length ? board.map(pkCard).join('') : '<span class="text-slate-500">—</span>'}</div>
+        </div>`);
+    pkSet('pk-seats', seatHtml || '<div class="text-slate-400">Table vide</div>');
+    pkSet('pk-mine', `<div class="bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2">
+            <div class="text-slate-300 mb-1">Tes cartes</div>
+            <div>${mine ? mine.map(pkCard).join('') : '<span class="text-slate-400">Tes cartes apparaîtront à la prochaine main.</span>'}</div>
+        </div>`);
+    pkSet('pk-ctl', controls);
+    pkSet('pk-seatctl', seatCtl);
+}
+// --- MOLETTE = RÉGULATEUR DE VITESSE (en voiture, sur la scène 3D) ---
+let _wheelLastAt = 0;
+window.addEventListener('wheel', (e) => {
+    if (!isCar() || playerState.currentBuilding) return;
+    const t = e.target;
+    if (!(t && (t.tagName === 'CANVAS' || t === document.body))) return;
+    e.preventDefault();
+    const now = performance.now();
+    if (now - _wheelLastAt < 120) return; // évite l'emballement avec un pavé tactile
+    _wheelLastAt = now;
+    playerState.limiterKmh = Math.max(10, Math.min(90, limiterKmh() + (e.deltaY < 0 ? 10 : -10)));
+    playerState.limiter = true;
+    updateFuelGauge();
+}, { passive: false });
+
 // --- CONTRÔLES CLAVIER, SOURIS & TACTILE ---
 function setupControls() {
     window.addEventListener('keydown', (e) => {
@@ -6641,6 +6859,12 @@ function setupControls() {
             if (document.getElementById('activity-modal')?.classList.contains('hidden')) {
                 triggerCurrentInteraction();
             }
+        } else if (k === 'l') {
+            toggleLimiter();
+        } else if ((k === '+' || k === '=') && isCar()) {
+            adjustLimiter(10);
+        } else if (k === '-' && isCar()) {
+            adjustLimiter(-10);
         } else if (k === 'c') {
             cycleCameraMode();
         } else if (k === 'escape') {
@@ -6777,14 +7001,6 @@ function resolveCollisions(nx, nz) {
             const penZ = hd - Math.abs(nz - b.z);
             if (penX < penZ) nx += (nx > b.x ? penX : -penX);
             else nz += (nz > b.z ? penZ : -penZ);
-        }
-    });
-
-    cityColliders.forEach(b => {
-        const hw = b.hw + r, hd = b.hd + r;
-        if (Math.abs(nx - b.x) < hw && Math.abs(nz - b.z) < hd) {
-            const penX = hw - Math.abs(nx - b.x), penZ = hd - Math.abs(nz - b.z);
-            if (penX < penZ) nx += (nx > b.x ? penX : -penX); else nz += (nz > b.z ? penZ : -penZ);
         }
     });
 
@@ -7603,6 +7819,18 @@ window.onRemoteReset = function (ts) {
     applyGameReset(ts);
 };
 
+window.onRemoteLoanReset = function (ts) {
+    if (!ts) return;
+    const seen = Number(localStorage.getItem('luckytown_loanreset_seen') || 0);
+    if (ts <= seen) return;
+    localStorage.setItem('luckytown_loanreset_seen', String(ts));
+    if (playerState.loan && (playerState.loan.takenAt || 0) < ts) {
+        playerState.loan = null;
+        showToast('🧾 Les prêts bancaires ont été supprimés pour tous les joueurs.', 'info');
+        updateHUD(); saveGame(true);
+    }
+};
+
 function showHelpPanel(rows) {
     const old = document.getElementById('help-panel'); if (old) old.remove();
     const el = document.createElement('div');
@@ -7651,11 +7879,26 @@ function handleChatCommand(text) {
         updateHUD(); saveGame(true);
         return;
     }
+    if (cmd === '/supprime-prets' || cmd === '/effacer-prets') {
+        const ts = Date.now();
+        const room = playerState.roomCode || 'VILLE1';
+        playerState.loan = null;
+        localStorage.setItem('luckytown_loanreset_seen', String(ts));
+        if (window.RoomLink && window.RoomLink.channel) {
+            try { window.RoomLink.channel.postMessage({ type: 'loanreset', senderId: window.RoomLink.clientId, ts }); } catch (e) {}
+        }
+        if (window.FirebaseBridge && window.FirebaseBridge.ready) window.FirebaseBridge.sendLoanReset(room, ts);
+        showToast('🧾 Prêts bancaires supprimés pour tous les joueurs.', 'success');
+        updateHUD(); saveGame(true);
+        return;
+    }
     if (cmd === '/aide' || cmd === '/help' || cmd === '/commandes') {
         showHelpPanel([
             ['/aide', 'affiche cette liste (visible que par toi)'],
             ['/salaire +25% · -40% · 0', 'change tes salaires en % de -300 % à +300 % (0 = normal)'],
             ['/give [montant]', 'te donne du cash (test, défaut 10 000 000 000 €)'],
+            ['/supprime-prets', 'supprime les prêts bancaires de tous les joueurs (test)'],
+            ['Molette (en voiture)', 'règle le limiteur de vitesse : +10 / -10 km/h'],
             ['/reset CODE', 'nouvelle partie pour tous les joueurs (admin)']
         ]);
         return;
@@ -8368,143 +8611,10 @@ function setCustomBetField(inputId, val, fn, isAbsolute = false) {
     if (typeof fn === 'function') fn(next);
 }
 
-
-// --- LE CLEAN : formules détente (cabine privée) ---
-const CLEAN_PACKS = [
-    { id: 'express', name: '🧼 Express 10 min', desc: 'Pressothérapie rapide • boost moral léger', costMin: 80, costMax: 180, taps: 6, window: 12, happy: 8, well: 6, energy: -8 },
-    { id: 'comfort', name: '🫧 Confort 20 min', desc: 'Cabine premium • coaching guidé', costMin: 220, costMax: 420, taps: 10, time: 16, happy: 16, well: 12, energy: -12 },
-    { id: 'prestige', name: '💎 Prestige 35 min', desc: 'Suite privée • protocole intensif', costMin: 550, costMax: 980, taps: 14, time: 20, happy: 28, well: 20, energy: -18 }
-];
-let cleanSession = null;
-
-function cleanPackPrice(pack) {
-    const seed = Math.floor(Date.now() / 60000) + (pack.id.charCodeAt(0) * 17);
-    const t = (Math.sin(seed * 12.9898) * 43758.5453) % 1;
-    const r = t < 0 ? t + 1 : t;
-    return Math.round(pack.costMin + r * (pack.costMax - pack.costMin));
-}
-
-function renderCleanUI(inCabin) {
-    if (cleanSession && cleanSession.active) return renderCleanMiniGame();
-    const packs = CLEAN_PACKS.map(p => {
-        const price = cleanPackPrice(p);
-        return `<div class="bg-slate-950/80 border border-rose-500/30 p-3.5 rounded-2xl flex flex-wrap justify-between items-center gap-2">
-            <div>
-                <div class="font-bold text-sm text-white">${p.name}</div>
-                <div class="text-[11px] text-rose-200/90">${p.desc}</div>
-                <div class="text-[11px] text-amber-300 mt-0.5">+${p.happy}% Moral • +${p.well}% Forme • Mini-jeu rythme</div>
-            </div>
-            <button onclick="startCleanSession('${p.id}', ${price})" class="bg-rose-600 hover:bg-rose-500 text-white font-extrabold px-4 py-2 rounded-xl text-xs">${price.toLocaleString('fr-FR')} €</button>
-        </div>`;
-    }).join('');
-    return `<div class="space-y-3">
-        <div class="bg-rose-950/40 border border-rose-400/40 rounded-xl p-3 text-xs text-rose-100 leading-relaxed">
-            <strong>🧼 LE CLEAN — Cabines privées :</strong> choisis une formule de détente guidée.
-            Les tarifs varient selon l’affluence. Une session réussie remonte le moral… mais si tu es en couple, le risque de divorce <strong>augmente de 2 %</strong>.
-            ${inCabin ? '<br><span class="text-amber-300">Tu es en cabine : lance directement une session.</span>' : ''}
-        </div>
-        ${packs}
-    </div>`;
-}
-
-function startCleanSession(packId, price) {
-    if (isInPrison()) return showToast('⛓️ Impossible en prison !', 'error');
-    if (cleanSession && cleanSession.active) return;
-    const pack = CLEAN_PACKS.find(p => p.id === packId);
-    if (!pack) return;
-    const cost = Math.max(1, Math.floor(Number(price) || cleanPackPrice(pack)));
-    if (playerState.money < cost) return showToast('❌ Pas assez de cash !', 'error');
-    playerState.money -= cost;
-    cleanSession = {
-        active: true,
-        packId: pack.id,
-        cost,
-        need: pack.taps,
-        done: 0,
-        timeLeft: pack.time,
-        happy: pack.happy,
-        well: pack.well,
-        energy: pack.energy,
-        timer: null
-    };
-    playSound('click');
-    updateHUD();
-    saveGame(true);
-    cleanSession.timer = setInterval(() => {
-        if (!cleanSession || !cleanSession.active) return;
-        cleanSession.timeLeft -= 1;
-        if (cleanSession.timeLeft <= 0) {
-            finishCleanSession(false);
-            return;
-        }
-        if (currentModalTab === 'clean_lobby' || currentModalTab === 'clean_cabin') renderActivityBody();
-    }, 1000);
-    if (currentModalTab === 'clean_lobby' || currentModalTab === 'clean_cabin') renderActivityBody();
-}
-
-function renderCleanMiniGame() {
-    const s = cleanSession;
-    if (!s) return '';
-    const pct = Math.min(100, Math.round((s.done / s.need) * 100));
-    return `<div class="space-y-3">
-        <div class="bg-rose-950/50 border border-rose-400/50 rounded-2xl p-4 text-center space-y-2">
-            <div class="text-xs font-extrabold uppercase text-rose-200">Session en cours — suis le rythme</div>
-            <div class="text-3xl font-game font-extrabold text-amber-300">${s.timeLeft}s</div>
-            <div class="text-[11px] text-slate-300">Progression ${s.done} / ${s.need}</div>
-            <div class="w-full h-3 bg-slate-900 rounded-full overflow-hidden border border-rose-500/30">
-                <div class="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all" style="width:${pct}%"></div>
-            </div>
-            <button onclick="tapCleanBeat()" class="mt-2 w-full bg-rose-500 hover:bg-rose-400 text-white font-extrabold text-lg py-4 rounded-2xl active:scale-95 shadow-xl">
-                🫧 APPUI RYTHMÉ
-            </button>
-            <div class="text-[10px] text-slate-400">Enchaîne les appuis avant la fin du chrono</div>
-        </div>
-    </div>`;
-}
-
-function tapCleanBeat() {
-    if (!cleanSession || !cleanSession.active) return;
-    cleanSession.done += 1;
-    playSound('click');
-    if (cleanSession.done >= cleanSession.need) {
-        finishCleanSession(true);
-        return;
-    }
-    if (currentModalTab === 'clean_lobby' || currentModalTab === 'clean_cabin') renderActivityBody();
-}
-
-function finishCleanSession(success) {
-    if (!cleanSession) return;
-    if (cleanSession.timer) { clearInterval(cleanSession.timer); cleanSession.timer = null; }
-    const s = cleanSession;
-    cleanSession = { ...s, active: false };
-    if (success) {
-        playerState.happiness = Math.min(100, playerState.happiness + s.happy);
-        playerState.wellbeing = Math.min(100, playerState.wellbeing + s.well);
-        playerState.energy = Math.max(5, Math.min(100, playerState.energy + s.energy));
-        if (playerState.isMarried) {
-            playerState.divorceRisk = Math.min(95, Math.round((playerState.divorceRisk ?? 35) + 2));
-            showToast(`🧼 Session réussie (+${s.happy}% moral). Risque de divorce : ${playerState.divorceRisk}%`, 'info');
-        } else {
-            showToast(`🧼 Session réussie : +${s.happy}% moral, +${s.well}% forme`, 'success');
-        }
-        playSound('win');
-    } else {
-        // Rembourse partiel si échec
-        const back = Math.floor(s.cost * 0.35);
-        playerState.money += back;
-        showToast(`⏳ Session interrompue. Remboursement partiel +${back} €`, 'error');
-        playSound('lose');
-    }
-    cleanSession = null;
-    updateHUD();
-    saveGame(true);
-    if (currentModalTab === 'clean_lobby' || currentModalTab === 'clean_cabin') renderActivityBody();
-}
-
 function renderActivityBody() {
     const body = document.getElementById('modal-body');
     if (!body) return;
+    if (renderNewTabs(body, currentModalTab)) return;
 
     if (currentModalTab === 'roulette') {
         const nowMs = syncTime();
@@ -9265,8 +9375,6 @@ function renderActivityBody() {
         `;
     } else if (currentModalTab === 'bm_trade' || currentModalTab === 'bm_sell') {
         body.innerHTML = renderBlackMarketUI(currentModalTab === 'bm_sell' ? 'sell' : 'buy');
-    } else if (currentModalTab === 'clean_lobby' || currentModalTab === 'clean_cabin') {
-        body.innerHTML = renderCleanUI(currentModalTab === 'clean_cabin');
     } else if (currentModalTab === 'spa_care') {
         const careList = [
             { idx: 0, name: '🚑 Urgences Médicales (+100% Vie & Guérison Blessure)', cost: playerState.activeInjury ? playerState.activeInjury.healCost : 225, health: 100, happy: 10, well: 15 },
@@ -9579,8 +9687,8 @@ function renderActivityBody() {
                         <div class="text-[11px] text-slate-300">Loyer actuel : <strong>${B.rent.toLocaleString('fr-FR')} € / jour / appart.</strong> • Chance que tous paient : <strong>${Math.round(p * 100)} %</strong></div>
                         <div class="text-[11px] text-emerald-300 font-bold">Revenu moyen : ${rent.toLocaleString('fr-FR')} € de loyers (tout ou rien) + ${bonus.toLocaleString('fr-FR')} € d’améliorations par jour</div>
                         <div class="flex flex-wrap gap-2 items-center justify-center">
-                            <input id="bld-rent-input" type="number" min="500" max="1000" step="10" value="${B.rent}" class="w-28 bg-slate-950 border border-amber-400/60 rounded-xl px-3 py-2 text-xs font-extrabold text-amber-200 text-center">
-                            <button onclick="setBuildingRentFromInput()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs">🏷️ Fixer le loyer (500 à 1 000 €)</button>
+                            <input id="bld-rent-input" type="number" min="15000" max="26000" step="500" value="${B.rent}" class="w-28 bg-slate-950 border border-amber-400/60 rounded-xl px-3 py-2 text-xs font-extrabold text-amber-200 text-center">
+                            <button onclick="setBuildingRentFromInput()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs">🏷️ Fixer le loyer (15 000 à 26 000 €)</button>
                         </div>
                     </div>
                     <div class="bg-slate-950/80 border border-amber-500/40 rounded-2xl p-3.5 space-y-2">
@@ -9689,6 +9797,34 @@ function renderActivityBody() {
                 </div>
             </div>
         `;
+    } else if (currentModalTab === 'ins_bld') {
+        const curTier = playerState.buildingInsuranceTier || 0;
+        const owned = !!(playerState.building && playerState.building.owned);
+        body.innerHTML = `
+            <div class="space-y-3">
+                <div class="bg-blue-950/50 border border-blue-400/50 rounded-xl p-3 text-xs text-blue-100 leading-relaxed">
+                    <strong>🧯 ASSURANCE IMMEUBLE :</strong> l’immeuble peut subir un incendie, un dégât des eaux, une panne d’ascenseur ou du vandalisme (environ un incident tous les 13 jours de jeu). Sans assurance, tu paies toute la réparation, et l’immeuble ne rapporte aucun loyer tant qu’il n’est pas réparé. Cotisation chaque Lundi.
+                </div>
+                ${owned ? '' : '<div class="text-[11px] text-amber-300 font-bold">🏢 Tu dois d’abord acheter l’immeuble pour souscrire.</div>'}
+                <div class="space-y-2">
+                    ${BUILDING_INSURANCE_PLANS.filter(p => p.tier > 0).map(p => {
+                        const active = curTier === p.tier;
+                        return `
+                            <div class="bg-slate-950/80 border ${active ? 'border-emerald-400' : 'border-slate-800'} p-3.5 rounded-2xl flex flex-wrap justify-between items-center gap-2">
+                                <div>
+                                    <div class="font-bold text-sm text-white">${p.name} <span class="text-cyan-300">(couvre ${Math.round(p.coverage * 100)} %)</span></div>
+                                    <div class="text-[11px] text-slate-300">${p.desc}</div>
+                                    <div class="text-[11px] text-amber-300 font-bold mt-0.5">Tarif : ${fmtEur(p.weeklyCost)} € / semaine</div>
+                                </div>
+                                <button onclick="subscribeBuildingInsurance(${p.tier})"
+                                    class="${active ? 'bg-emerald-600 text-white' : 'bg-blue-600 hover:bg-blue-500 text-white'} font-bold px-4 py-2 rounded-xl text-xs">
+                                    ${active ? '✓ Assuré' : `Choisir (${fmtEur(p.weeklyCost)} €/sem)`}
+                                </button>
+                            </div>`;
+                    }).join('')}
+                    ${curTier > 0 ? `<button onclick="subscribeBuildingInsurance(0)" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2 rounded-xl text-xs">Résilier l’assurance immeuble</button>` : ''}
+                </div>
+            </div>`;
     } else if (currentModalTab === 'hw_tools') {
         const owned = playerState.heistGear || {};
         const ch = computeHeistChance();
@@ -9920,7 +10056,7 @@ function getBankTotal(p) {
     return Math.floor((p?.vaultBalance || 0) + Object.values(sav).reduce((a, b) => a + (b || 0), 0));
 }
 // Intérêts simples par minute, bornés par le plafond (pas de croissance exponentielle)
-// Intérêts versés en cash toutes les 5 s (ils ne s'ajoutent pas au solde du livret)
+// Intérêts versés en cash chaque jour de jeu (ils ne s'ajoutent pas au solde du livret)
 function applyBankInterest() {
     let paid = 0;
     BANK_ACCOUNTS.forEach(a => {
@@ -10035,7 +10171,7 @@ function realEstateValue() {
     return Math.floor(invested * 0.7);
 }
 function getPatrimoine() {
-    return Math.floor((playerState.money || 0) + getBankTotal(playerState) + realEstateValue() + ownedVehiclesValue());
+    return Math.floor((playerState.money || 0) + getBankTotal(playerState) + realEstateValue() + ownedVehiclesValue() + (typeof bizTotalValue === 'function' ? Math.floor(bizTotalValue() * 0.6) : 0));
 }
 function buyRegionProperty(id) {
     const p = REGION_PROPERTIES.find(x => x.id === id);
@@ -10406,13 +10542,17 @@ function buildingExpectedRent(b) {
 }
 function getBuildingPerSecEstimate() {
     const b = playerState.building;
-    if (!b || !b.owned) return 0;
+    if (!b || !b.owned || b.burning) return 0;
     return (buildingExpectedRent(b) + buildingDailyBonus(b.upgrade || 0) + regionDailyIncome()) / (GAME_DAY_MS / 1000);
 }
 // Appelé à chaque nouveau jour de jeu (environ toutes les 10 minutes réelles)
 function collectBuildingDay() {
     const b = playerState.building;
     if (!b || !b.owned) return;
+    // Immeuble en feu : aucun revenu tant qu'il brûle
+    if (b.burning) return;
+    const incident = rollBuildingIncident();
+    if (incident) { startBuildingIncident(incident); return; }
     // Tout ou rien : soit tous les locataires paient, soit aucun ce jour-là
     const p = buildingPaymentChance(b.rent);
     const rentGot = Math.random() < p ? BUILDING_CFG.units * b.rent : 0;
@@ -10453,6 +10593,212 @@ function upgradeBuilding() {
     updateHUD(); saveGame(true); renderActivityBody();
 }
 
+// ===================== PRÊTS BANCAIRES, INCENDIE D'IMMEUBLE & ASSURANCE IMMEUBLE =====================
+const LOAN_CFG = { rate: 0.05, maxLoan: 5000000 }; // intérêt 5 %, un seul prêt à la fois
+// Incendie très rare : 1 % de chance par jour de jeu. Réparation = 50 % du prix de l'immeuble.
+const BUILDING_INCIDENTS = [
+    { key: 'fire', icon: '🔥', label: 'Incendie', chance: 0.01, repairRatio: 0.5, msg: 'Incendie dans ton immeuble !' },
+    { key: 'water', icon: '💧', label: 'Dégât des eaux', chance: 0.025, repairRatio: 0.12, msg: 'Fuite géante : dégât des eaux !' },
+    { key: 'elevator', icon: '🛗', label: 'Ascenseur en panne', chance: 0.02, repairRatio: 0.06, msg: 'Ascenseur bloqué, réparation urgente !' },
+    { key: 'vandal', icon: '🪟', label: 'Vandalisme', chance: 0.02, repairRatio: 0.10, msg: 'Vandalisme dans le hall !' }
+];
+// Tirage quotidien : au plus un incident à la fois ; environ 1 incident tous les 13 jours de jeu
+function rollBuildingIncident() {
+    const r = Math.random(); let acc = 0;
+    for (const inc of BUILDING_INCIDENTS) { acc += inc.chance; if (r < acc) return inc; }
+    return null;
+}
+const BUILDING_INSURANCE_PLANS = [
+    { tier: 0, name: 'Sans assurance immeuble', coverage: 0, weeklyCost: 0, desc: 'En cas d’incident, tu paies toute la réparation.' },
+    { tier: 1, name: '🥉 Assurance Immeuble Essentielle', coverage: 0.5, weeklyCost: 6000, desc: 'Prend en charge 50 % de la réparation en cas d’incident.' },
+    { tier: 2, name: '🥇 Assurance Immeuble Intégrale', coverage: 1, weeklyCost: 15000, desc: 'Prend en charge 100 % de la réparation : immeuble remis en état tout de suite.' }
+];
+function getBuildingInsurance() { return BUILDING_INSURANCE_PLANS[playerState.buildingInsuranceTier || 0] || BUILDING_INSURANCE_PLANS[0]; }
+function getLoanDue() { return (playerState.loan && playerState.loan.due > 0) ? playerState.loan.due : 0; }
+function getFireBill() { const B = playerState.building; return (B && B.burning) ? Math.round(B.fireBill || 0) : 0; }
+
+// --- Incidents d'immeuble (incendie, eaux, ascenseur, vandalisme) ---
+function startBuildingIncident(inc) {
+    const b = playerState.building;
+    const ins = getBuildingInsurance();
+    const repair = Math.round(getBuildingPrice() * inc.repairRatio);
+    const covered = Math.round(repair * ins.coverage);
+    b.burning = true;
+    b.incidentKey = inc.key;
+    b.fireBill = repair - covered;
+    playSound('crash_hit');
+    if (b.fireBill <= 0) {
+        b.burning = false;
+        delete b.fireBill;
+        delete b.incidentKey;
+        showToast(`${inc.icon} ${inc.msg} Ton assurance a tout pris en charge (${fmtEur(covered)} €) : immeuble remis en état.`, 'info');
+    } else if (covered > 0) {
+        showToast(`${inc.icon} ${inc.msg} L’assurance paie ${fmtEur(covered)} €. Reste à payer : ${fmtEur(b.fireBill)} €. Aucun loyer tant que ce n’est pas réparé.`, 'error');
+    } else {
+        showToast(`${inc.icon} ${inc.msg} Pas d’assurance : il faut ${fmtEur(b.fireBill)} € pour réparer. Aucun loyer tant que ce n’est pas réparé.`, 'error');
+    }
+    updateHUD(); saveGame(true);
+}
+function getFireBill() { const B = playerState.building; return (B && B.burning) ? Math.round(B.fireBill || 0) : 0; }
+function payFireBill() {
+    const b = playerState.building;
+    if (!b || !b.burning) return;
+    const bill = Math.round(b.fireBill || 0);
+    if (playerState.money < bill) return showToast(`❌ Il te faut ${fmtEur(bill)} € pour réparer l’immeuble !`, 'error');
+    playerState.money -= bill;
+    b.burning = false;
+    delete b.fireBill;
+    delete b.incidentKey;
+    playSound('win');
+    showToast('🔧 Réparations terminées, immeuble remis en état. Les loyers reprennent au prochain jour.', 'success');
+    updateHUD(); saveGame(true);
+}
+
+// --- Assurance immeuble ---
+function subscribeBuildingInsurance(tier) {
+    const plan = BUILDING_INSURANCE_PLANS.find(p => p.tier === tier);
+    if (!plan) return;
+    if (!playerState.building || !playerState.building.owned) return showToast('🏢 Tu dois d’abord posséder l’immeuble.', 'info');
+    if (tier === 0) {
+        playerState.buildingInsuranceTier = 0;
+        playSound('click');
+        showToast('🧯 Assurance immeuble résiliée.', 'info');
+    } else {
+        if (playerState.money < plan.weeklyCost) return showToast(`❌ Il te faut ${fmtEur(plan.weeklyCost)} € pour régler la première semaine !`, 'error');
+        playerState.money -= plan.weeklyCost;
+        playerState.buildingInsuranceTier = tier;
+        playSound('win');
+        showToast(`🧯 ${plan.name} souscrite (-${fmtEur(plan.weeklyCost)} €/sem) !`, 'success');
+    }
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+
+// --- Prêts ---
+function removeLoanOffer() { const o = document.getElementById('loan-offer'); if (o) o.remove(); }
+function showLoanOffer(missing, attempt) {
+    removeLoanOffer();
+    const amount = Math.min(LOAN_CFG.maxLoan, Math.max(1000, Math.ceil(missing / 1000) * 1000));
+    const due = Math.round(amount * (1 + LOAN_CFG.rate));
+    const el = document.createElement('div');
+    el.id = 'loan-offer';
+    el.className = 'fixed left-1/2 -translate-x-1/2 bottom-24 z-[60] w-[92vw] max-w-sm bg-slate-950/95 backdrop-blur-md border border-amber-400/70 rounded-2xl p-3 shadow-2xl card-anim text-xs text-slate-100';
+    const h = document.createElement('div');
+    h.className = 'font-game font-bold text-amber-300 mb-1';
+    h.textContent = `🏦 Il te manque ${fmtEur(missing)} €`;
+    const p = document.createElement('div');
+    p.className = 'text-[11px] text-slate-300 mb-2';
+    p.textContent = `La banque peut te prêter ${fmtEur(amount)} € à 5 % : tu rembourseras ${fmtEur(due)} €. Ce prêt doit être remboursé avant tout nouvel investissement. Tu n’es pas obligé d’emprunter.`;
+    const row = document.createElement('div');
+    row.className = 'flex gap-2';
+    const yes = document.createElement('button');
+    yes.className = 'flex-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2 rounded-xl';
+    yes.textContent = `Emprunter ${fmtEur(amount)} €${attempt ? ' et relancer l’achat' : ''}`;
+    yes.onclick = () => takeLoan(amount, attempt);
+    const no = document.createElement('button');
+    no.className = 'bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-2 px-3 rounded-xl';
+    no.textContent = 'Non merci';
+    no.onclick = removeLoanOffer;
+    row.append(yes, no);
+    el.append(h, p, row);
+    document.body.appendChild(el);
+}
+function takeLoan(amount, retry) {
+    if (playerState.loan) return showToast('🏦 Tu as déjà un prêt en cours.', 'error');
+    const P = Math.max(1000, Math.min(LOAN_CFG.maxLoan, Math.round(amount)));
+    playerState.loan = { principal: P, due: Math.round(P * (1 + LOAN_CFG.rate)), takenAt: Date.now() };
+    playerState.money += P;
+    removeLoanOffer();
+    showToast(`🏦 Prêt accordé : +${fmtEur(P)} €. À rembourser : ${fmtEur(playerState.loan.due)} € (5 %).`, 'info');
+    playSound('coin');
+    updateHUD(); saveGame(true);
+    if (retry && typeof window[retry.name] === 'function') {
+        _loanBypass = true;
+        try { window[retry.name](...retry.args); } finally { _loanBypass = false; }
+    }
+}
+function repayLoan() {
+    const L = playerState.loan;
+    if (!L || L.due <= 0) { playerState.loan = null; return; }
+    const pay = Math.min(Math.floor(playerState.money), L.due);
+    if (pay <= 0) return showToast('❌ Pas de cash pour rembourser le prêt.', 'error');
+    playerState.money -= pay;
+    L.due -= pay;
+    if (L.due <= 0) {
+        playerState.loan = null;
+        playSound('win');
+        showToast('🎉 Prêt entièrement remboursé ! Tu peux à nouveau investir.', 'success');
+    } else {
+        showToast(`🏦 Remboursement : -${fmtEur(pay)} € • reste ${fmtEur(L.due)} €`, 'info');
+    }
+    updateHUD(); saveGame(true);
+}
+// Affiche la proposition de prêt quand un achat échoue faute de cash
+function maybeOfferLoan(msg, variant) {
+    if (variant !== 'error' || playerState.loan) return;
+    const m = /Il te faut ([\d\s]+?)\s?€/.exec(msg);
+    if (!m) return;
+    const price = Number(m[1].replace(/\D/g, ''));
+    const missing = price - Math.floor(playerState.money);
+    if (!(missing > 0)) return;
+    showLoanOffer(missing, lastInvestAttempt ? { name: lastInvestAttempt.name, args: lastInvestAttempt.args } : null);
+}
+// Garde : pas de nouvel investissement tant qu'un prêt n'est pas remboursé
+let _loanBypass = false;
+let lastInvestAttempt = null;
+const INVESTMENT_FNS = ['buyBuilding', 'upgradeBuilding', 'buyRaceCar', 'buyFishRod', 'buyTaxiAgency', 'buyLicense', 'buyStreamLevel', 'buyVillaBonus', 'buyLuciaLevel', 'buyRegionProperty', 'buyFiniteHustle', 'buyHeistGear'];
+INVESTMENT_FNS.forEach(name => {
+    const orig = window[name];
+    if (typeof orig !== 'function') return;
+    window[name] = function (...args) {
+        if (getLoanDue() > 0 && !_loanBypass) {
+            return showToast(`🏦 Rembourse d’abord ton prêt (${fmtEur(getLoanDue())} €) avant tout nouvel investissement.`, 'error');
+        }
+        lastInvestAttempt = { name, args };
+        try { return orig.apply(this, args); }
+        finally { lastInvestAttempt = null; }
+    };
+});
+
+// Bandeau à l'écran : prêt en cours et incendie (pas besoin de quitter)
+let _bannerKey = '';
+function renderFinanceBanner() {
+    let el = document.getElementById('finance-banner');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'finance-banner';
+        el.className = 'fixed left-1/2 -translate-x-1/2 z-40 flex flex-col gap-1.5 items-center w-[94vw] max-w-xl pointer-events-auto';
+        el.style.top = '7.5rem';
+        el.onclick = e => {
+            const act = e.target.closest('[data-act]');
+            if (!act) return;
+            if (act.dataset.act === 'repay') repayLoan();
+            else if (act.dataset.act === 'extinguish') payFireBill();
+            else if (act.dataset.act === 'loanFire') showLoanOffer(Math.max(1, getFireBill() - Math.floor(playerState.money)), null);
+        };
+        document.body.appendChild(el);
+    }
+    const parts = [];
+    const bill = getFireBill();
+    if (bill > 0) {
+        const inc = BUILDING_INCIDENTS.find(i => i.key === (playerState.building.incidentKey || 'fire')) || BUILDING_INCIDENTS[0];
+        parts.push(`<div class="bg-rose-950/95 border border-rose-400 rounded-xl px-3 py-2 text-[11px] text-rose-100 shadow-xl flex flex-wrap items-center gap-2 justify-center">
+            <span class="font-bold">${inc.icon} ${inc.label} : aucun loyer tant que ce n’est pas réparé.</span>
+            <span class="font-extrabold">Réparation : ${fmtEur(bill)} €</span>
+            <button data-act="extinguish" class="bg-rose-500 hover:bg-rose-400 text-white font-bold px-2.5 py-1 rounded-lg">🔧 Payer la réparation</button>
+            ${playerState.loan ? '' : '<button data-act="loanFire" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-2.5 py-1 rounded-lg">🏦 Emprunter</button>'}
+        </div>`);
+    }
+    const due = getLoanDue();
+    if (due > 0) {
+        parts.push(`<div class="bg-amber-950/95 border border-amber-400 rounded-xl px-3 py-1.5 text-[11px] text-amber-100 shadow-xl flex flex-wrap items-center gap-2 justify-center">
+            <span>🏦 Prêt à rembourser : <strong>${fmtEur(due)} €</strong> (5 %)</span>
+            <button data-act="repay" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-2.5 py-1 rounded-lg">Rembourser</button>
+        </div>`);
+    }
+    const html = parts.join('');
+    if (html !== _bannerKey) { _bannerKey = html; el.innerHTML = html; }
+}
+
 // --- CIRCUIT : voitures de course tunables, 15 niveaux par voiture, 4 compétences ---
 const RACE_CARS = [
     { id: 'clio', name: '🚗 Clio RS Stage 1', price: 250000, baseTime: 12.0 },
@@ -10468,10 +10814,10 @@ const RACE_SKILLS = [
 const RACE_MAX_LEVEL = 15; // niveau max PAR équipement (moteur, turbo, pneus, aéro)
 // Parking Lucky Racing : zone ouverte à l'ouest de l'avenue (pas un bâtiment)
 const EXTRA_SPOTS = [
-    { id: 'journal', name: 'Kiosque Lucky Press', tag: 'Journal de la ville • actus de la semaine', icon: '📰', x: -40, z: -3, color: 0xf1f5f9, stations: [{ id: 'journal_kiosk', label: 'Kiosque Lucky Press', icon: '📰', x: -40, z: -3, tab: 'journal' }] },
-    { id: 'taxi', name: 'Taxi Jaune (Lucky Town)', tag: 'Agence de taxi • Achat 35 000 € • Courses au timing', icon: '🚕', x: -42, z: 44, color: 0xfacc15, stations: [{ id: 'taxi_car', label: 'Taxi jaune', icon: '🚕', x: -42, z: 44, tab: 'taxi_shop' }] },
-    { id: 'farm', name: 'Ferme de Lucky Town', tag: 'Récolte au timing', icon: '🥕', x: -35, z: 83, color: 0x65a30d, stations: [{ id: 'farm_job', label: 'Champ de légumes', icon: '🥕', x: -35, z: 83, tab: 'farm' }] },
-    { id: 'petanque', name: 'Place de Pétanque', tag: 'Lancer au timing', icon: '🎯', x: 46, z: -40, color: 0x94a3b8, stations: [{ id: 'petanque_job', label: 'Terrain de pétanque', icon: '🎯', x: 46, z: -40, tab: 'petanque' }] }
+    { id: 'journal', name: 'Kiosque Lucky Press', tag: 'Journal de la ville • actus de la semaine', icon: '📰', x: -39.5, z: -0.5, color: 0xf1f5f9, stations: [{ id: 'journal_kiosk', label: 'Kiosque Lucky Press', icon: '📰', x: -39.5, z: -0.5, tab: 'journal' }] },
+    { id: 'taxi', name: 'Taxi Jaune (Lucky Town)', tag: 'Agence de taxi • Achat 35 000 € • Courses au timing', icon: '🚕', x: -40, z: 40, color: 0xfacc15, stations: [{ id: 'taxi_car', label: 'Taxi jaune', icon: '🚕', x: -40, z: 40, tab: 'taxi_shop' }] },
+    { id: 'farm', name: 'Ferme de Lucky Town', tag: 'Récolte au timing', icon: '🥕', x: -40, z: 80, color: 0x65a30d, stations: [{ id: 'farm_job', label: 'Champ de légumes', icon: '🥕', x: -40, z: 80, tab: 'farm' }] },
+    { id: 'petanque', name: 'Place de Pétanque', tag: 'Lancer au timing', icon: '🎯', x: 53, z: -40, color: 0x94a3b8, stations: [{ id: 'petanque_job', label: 'Terrain de pétanque', icon: '🎯', x: 53, z: -40, tab: 'petanque' }] }
 ];
 const FISHING_SPOT = {
     id: 'fishing',
@@ -10502,6 +10848,7 @@ function raceCarTime(id) {
 }
 function raceUpgCost(c, lvl) { return Math.round(c.price * 0.03 * Math.pow(1.3, lvl)); } // lvl = niveau de l'équipement concerné
 function buyRaceCar(id) {
+    if (!licenseValid()) return showToast('🚫 Il te faut un permis valide (Auto-École) pour acheter une voiture !', 'error');
     const c = getRaceCar(id);
     if (!c || getRaceState(id)) return;
     if (playerState.money < c.price) return showToast(`❌ Il te faut ${c.price.toLocaleString('fr-FR')} € !`, 'error');
@@ -11080,17 +11427,9 @@ function openTaxAudit() {
         pool.sort(() => Math.random() - 0.5).forEach(x => { if (opts.size < 4) opts.add(x); });
         qs.push({ p, v, ans, opts: [...opts].sort(() => Math.random() - 0.5), picked: null });
     }
-    taxRun = { qs, token: Date.now(), endsAt: Date.now() + 30000 };
+    taxRun = { qs, token: Date.now() };
     const tk = taxRun.token;
     setTimeout(() => { if (taxRun && taxRun.token === tk) settleTaxAudit(true); }, 30000);
-    taxRun.iv = setInterval(() => {
-        if (!taxRun) return;
-        const left = Math.max(0, Math.ceil((taxRun.endsAt - Date.now()) / 1000));
-        const t = document.getElementById('tax-timer');
-        if (t) t.textContent = left;
-        const bar = document.getElementById('tax-timer-bar');
-        if (bar) bar.style.width = Math.max(0, (taxRun.endsAt - Date.now()) / 300) + '%';
-    }, 250);
     renderTaxAudit();
 }
 function renderTaxAudit() {
@@ -11100,11 +11439,7 @@ function renderTaxAudit() {
             <div class="text-center">
                 <div class="text-4xl">🧾</div>
                 <h2 class="text-lg font-game font-extrabold text-amber-300">CONTRÔLE FISCAL !</h2>
-                <p class="text-[11px] text-slate-300">Choisis le bon montant pour chaque calcul. <strong>Temps imparti : 30 secondes.</strong> Une seule erreur, ou un temps écoulé, et l’administration prélève <strong>5 % de ton cash</strong>.</p>
-            </div>
-            <div class="bg-slate-950/80 border border-amber-500/40 rounded-xl p-2.5 space-y-1.5">
-                <div class="flex justify-between text-[11px] text-amber-200 font-bold"><span>⏱️ Temps restant : <span id="tax-timer">30</span> s</span><span>Réponses : ${taxRun.qs.filter(q => q.picked !== null).length}/3</span></div>
-                <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden"><div id="tax-timer-bar" class="bg-amber-400 h-full rounded-full" style="width:100%"></div></div>
+                <p class="text-[11px] text-slate-300">Choisis le bon montant pour chaque calcul. Une seule erreur, ou plus de 30 secondes, et l’administration prélève <strong>5 % de ton cash</strong>.</p>
             </div>
             ${taxRun.qs.map((q, i) => `
                 <div class="bg-slate-900/70 border border-slate-700 rounded-xl p-2.5 space-y-2">
@@ -11127,7 +11462,6 @@ function settleTaxAudit(timeout) {
     if (!taxRun) return;
     const run = taxRun;
     taxRun = null;
-    if (run.iv) clearInterval(run.iv);
     const ok = !timeout && run.qs.every(q => q.picked === q.ans);
     if (ok) {
         bumpStat('taxOk');
@@ -11396,7 +11730,7 @@ function journalHtml() {
         <div class="space-y-3">
             <div class="bg-slate-950/80 border border-slate-600 rounded-2xl p-3.5">
                 <div class="text-xs font-extrabold uppercase text-slate-200">📰 Lucky Press — Semaine ${week + 1}</div>
-                <div class="text-[10px] text-slate-500">Les actus changent chaque semaine de jeu (environ 56 minutes réelles).</div>
+                <div class="text-[10px] text-slate-500">Les actus changent chaque semaine de jeu (environ 35 minutes réelles).</div>
             </div>
             ${weeklyNews().map(l => `<div class="bg-slate-900/70 border border-slate-700 rounded-xl p-2.5 text-[11px] text-slate-200 leading-relaxed">${l}</div>`).join('')}
         </div>`;
@@ -12038,6 +12372,7 @@ function setPlayerOnFoot() {
 }
 
 function buyOrEquipShopItem(id, type, price) {
+    if (type === 'vehicle' && CAR_FUEL_RATE[id] && !licenseValid()) return showToast('🚫 Il te faut un permis valide (Auto-École) pour acheter ou conduire une voiture !', 'error');
     price = kentinPrice(price);
     if (!playerState.ownedItems.includes(id)) {
         if (playerState.money < price) return showToast('❌ Pas assez de cash !', 'error');
@@ -12222,6 +12557,7 @@ function updateHUD() {
     requestAnimationFrame(() => { _hudQueued = false; updateHUDNow(); });
 }
 function updateHUDNow() {
+    renderFinanceBanner();
     const mEl = document.getElementById('hud-money');
     if (mEl) mEl.textContent = `${Math.floor(playerState.money).toLocaleString('fr-FR')} €`;
     const vEl = document.getElementById('hud-vault');
@@ -12262,7 +12598,15 @@ function updateHUDNow() {
 
     const alertBar = document.getElementById('status-alert-bar');
     if (alertBar) {
-        if (isInPrison()) {
+        if (typeof isHospitalized === 'function' && isHospitalized()) {
+            const remH = Math.max(0, Math.ceil((playerState.hospitalUntil - Date.now()) / 1000));
+            alertBar.classList.remove('hidden');
+            alertBar.innerHTML = `
+                <div class="bg-sky-950/95 border-2 border-sky-400 px-5 py-2.5 rounded-2xl shadow-2xl text-xs font-extrabold text-sky-100 space-y-1 min-w-[260px] text-center">
+                    <div class="flex items-center justify-center gap-2 text-sm"><span>🏥 HOSPITALISÉ</span><span class="bg-sky-600 text-white px-2.5 py-0.5 rounded-full font-game text-sm">${remH}s</span></div>
+                    <div class="text-[10px] text-sky-200 font-semibold">Facture à la sortie : ${(playerState.hospitalBill || 0).toLocaleString('fr-FR')} €</div>
+                </div>`;
+        } else if (isInPrison()) {
             const remSec = Math.max(0, Math.ceil((playerState.prisonUntil - Date.now()) / 1000));
             const pct = Math.max(0, Math.min(100, Math.round((remSec / 60) * 100)));
             alertBar.classList.remove('hidden');
@@ -12331,7 +12675,8 @@ setInterval(() => {
         if (playerState.dayOfWeek === 0) {
             const lifeP = LIFE_INSURANCE_PLANS[playerState.lifeInsurancePlan || 0];
             const autoP = VEHICLE_INSURANCE_PLANS[playerState.vehicleInsuranceTier || 0];
-            const totalInsCost = (lifeP ? lifeP.weeklyCost : 0) + (autoP ? autoP.weeklyCost : 0);
+            const bldP = getBuildingInsurance();
+            const totalInsCost = (lifeP ? lifeP.weeklyCost : 0) + (autoP ? autoP.weeklyCost : 0) + (bldP ? bldP.weeklyCost : 0);
             if (totalInsCost > 0) {
                 if (playerState.money >= totalInsCost) {
                     playerState.money -= totalInsCost;
@@ -12340,6 +12685,7 @@ setInterval(() => {
                     playerState.lifeInsurancePlan = 0;
                     playerState.lifeInsuranceActive = false;
                     playerState.vehicleInsuranceTier = 0;
+                    playerState.buildingInsuranceTier = 0;
                     dayTip += ` • ⚠️ Assurances suspendues (solde insuffisant)`;
                 }
             }
@@ -12401,15 +12747,15 @@ setInterval(() => {
     }
 
     const now = Date.now();
-    if (!thiefNPC.active && (!thiefNPC.nextSpawnAt || thiefNPC.nextSpawnAt > now + 900000)) {
+    if (!thiefNPC.active && (!thiefNPC.nextSpawnAt || thiefNPC.nextSpawnAt > now + 180000)) {
         thiefNPC.nextSpawnAt = now + 5000;
     }
     const personalOffsetMs = ((window.FirebaseBridge?.uid || window.RoomLink?.clientId || playerState.name || 'p')
         .split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 10) * 1000;
 
     if (!thiefNPC.active && now >= (thiefNPC.nextSpawnAt || 0)) {
-        thiefNPC.nextSpawnAt = now + 240000 + (personalOffsetMs % 20000);
-        if (Math.random() < 0.2) {
+        thiefNPC.nextSpawnAt = now + 120000 + (personalOffsetMs % 20000);
+        if (Math.random() < 0.4) {
             spawnThiefNow();
         }
     }
@@ -12496,18 +12842,8 @@ function drinkAtPmu(id) {
     if (playerState.money < d.price) return showToast('❌ Pas assez de cash pour ce verre !', 'error');
     playerState.money -= d.price;
     bumpStat('pmu');
-    if (!drunkActive()) drunkState = { level: 0, until: 0, inv: false };
-    drunkState.level += d.pts;
-    drunkState.until = Date.now() + 15000;
     playSound('click');
-    if (drunkState.level >= 6) {
-        drunkState.level = 3;
-        drunkState.inv = true;
-        spawnVomitPuddle();
-        showToast('🤮 Tu vomis ! Tout tourne… et tes commandes sont inversées !', 'error');
-    } else {
-        showToast(`${d.icon} ${d.name} — ivresse ${drunkState.level.toFixed(1)}`, 'info');
-    }
+    if (alcoholDrink(d)) return;
     updateHUD();
     cityExtTick();
     renderActivityBody();
@@ -12524,14 +12860,153 @@ function spawnVomitPuddle() {
     setTimeout(() => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }, 10000);
 }
 
+// ---------- ALCOOL : tolérance variable, moral, coma & hôpital ----------
+const alcState = { glasses: 0, tolerance: 0, comaAt: 0, warned: false, wasDrunk: false };
+function rollAlcoholTolerance() {
+    alcState.tolerance = 8 + Math.floor(Math.random() * 9);          // 8 à 16 verres avant d'être bourré
+    alcState.comaAt = alcState.tolerance + 3 + Math.floor(Math.random() * 3); // coma 3 à 5 verres plus tard
+    alcState.warned = false; alcState.wasDrunk = false;
+}
+rollAlcoholTolerance();
+const isHospitalized = () => Date.now() < (playerState.hospitalUntil || 0);
+
+function alcoholStatusHtml() {
+    const g = alcState.glasses;
+    let txt;
+    if (g < 0.5) txt = '😎 Sobre';
+    else if (g < 4) txt = '😄 Petit coup de moral';
+    else if (g < alcState.tolerance - 2) txt = '🙂 Tu tiens bien';
+    else if (g < alcState.tolerance) txt = '🥴 Ça commence à tanguer…';
+    else if (g < alcState.comaAt - 1) txt = '🤮 Complètement bourré !';
+    else txt = '☠️ Danger : coma éthylique imminent !';
+    const mins = Math.max(1, Math.round((22.2 * (g + g * g / 12)) / 60));
+    const eta = g >= 0.5 ? ` • ≈ ${mins} min pour redescendre` : '';
+    return `${txt} <span class="text-amber-200/80 font-normal">• ${g.toFixed(1)} verre(s) dans le sang${eta}</span>`;
+}
+
+// renvoie true si l'action a fermé la fenêtre (coma)
+function alcoholDrink(d) {
+    const before = alcState.glasses;
+    alcState.glasses += Math.max(0.5, d.pts);
+    const after = alcState.glasses;
+    if (before < 2 && after >= 2) { playerState.happiness = Math.min(100, (playerState.happiness ?? 50) + 12); showToast('😄 Le moral grimpe !', 'success'); }
+    else if (before < 3 && after >= 3) { playerState.happiness = Math.min(100, (playerState.happiness ?? 50) + 12); showToast('😄 Encore un peu de bonne humeur !', 'success'); }
+    else showToast(`${d.icon} ${d.name}`, 'info');
+    if (after >= alcState.comaAt) { sendToHospital(); return true; }
+    if (after >= alcState.tolerance) {
+        const first = !alcState.wasDrunk;
+        alcState.wasDrunk = true;
+        drunkState = { level: Math.min(5.5, 3 + (after - alcState.tolerance) * 0.7), until: Date.now() + 2500, inv: true };
+        if (first) { spawnVomitPuddle(); showToast('🤮 Tu es bourré ! Tout tourne… et tes commandes sont inversées !', 'error'); }
+    } else if (!alcState.warned && after >= alcState.tolerance - 2) {
+        alcState.warned = true;
+        showToast('🥴 Ça commence à tanguer… tu devrais ralentir.', 'info');
+    }
+    return false;
+}
+
+function hospitalBillAmount() { return Math.round(900 * (typeof wealthCostFactor === 'function' ? wealthCostFactor() : 1)); }
+
+function sendToHospital() {
+    const bill = hospitalBillAmount();
+    playerState.hospitalUntil = Date.now() + 60000;
+    playerState.hospitalBill = bill;
+    playerState.health = Math.min(playerState.health, 30);
+    alcState.glasses = 0; rollAlcoholTolerance();
+    drunkState = { level: 0, until: 0, inv: false };
+    const b = BUILDINGS.find(x => x.id === 'spa');
+    if (b) {
+        playerState.currentBuilding = 'spa';
+        exteriorGroup.visible = false; interiorGroup.visible = true;
+        buildInteriorScene(b);
+        playerState.pos.x = 0; playerState.pos.z = -1.2; playerState.yaw = 0;
+        autoTarget = null; knockbackVel = { x: 0, z: 0 };
+        document.getElementById('exit-building-btn')?.classList.add('hidden');
+        const locLabel = document.getElementById('hud-location-label');
+        if (locLabel) locLabel.textContent = '🏥 Chambre d’hôpital';
+    }
+    closeActivityModal();
+    playSound('siren');
+    updateHUD(); saveGame(true);
+    openEventModal(`
+        <div class="text-center space-y-3">
+            <div class="text-5xl">🚑🥴</div>
+            <h2 class="text-2xl font-game font-extrabold text-rose-400">COMA ÉTHYLIQUE !</h2>
+            <p class="text-xs text-slate-300 leading-relaxed">Tu t’es effondré au comptoir. Les secours t’ont emmené à la <strong>Clinique</strong>.</p>
+            <div class="bg-slate-950/90 border border-rose-500/40 rounded-2xl p-3.5 text-xs space-y-1.5">
+                <div class="text-amber-300 font-bold">🛏️ Hospitalisation : 1 minute</div>
+                <div class="text-rose-300 font-bold">💳 Facture à régler à la sortie : ${bill.toLocaleString('fr-FR')} €</div>
+            </div>
+            <button onclick="closeEventModal()" class="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-2.5 rounded-xl text-xs">Attendre mon réveil</button>
+        </div>`, 'border-rose-500');
+}
+
+function hospitalTick() {
+    // élimination de l'alcool : 1 verre toutes les ~22 s à faible dose
+    if (alcState.glasses > 0) {
+        alcState.glasses = Math.max(0, alcState.glasses - 0.3 * 0.045 / (1 + alcState.glasses / 6));
+        if (alcState.glasses >= alcState.tolerance) {
+            drunkState = { level: Math.min(5.5, 3 + (alcState.glasses - alcState.tolerance) * 0.7), until: Date.now() + 2500, inv: true };
+        }
+        if (alcState.glasses < 0.05) { alcState.glasses = 0; rollAlcoholTolerance(); }
+    }
+    if ((playerState.hospitalUntil || 0) > 0) {
+        if (!isHospitalized()) {
+            playerState.hospitalUntil = 0;
+            let bill = playerState.hospitalBill || 0; playerState.hospitalBill = 0;
+            const fromCash = Math.min(Math.floor(playerState.money), bill);
+            playerState.money -= fromCash; bill -= fromCash;
+            let fromBank = 0;
+            if (bill > 0 && (playerState.vaultBalance || 0) > 0) { fromBank = Math.min(Math.floor(playerState.vaultBalance), bill); playerState.vaultBalance -= fromBank; bill -= fromBank; }
+            playerState.health = Math.max(playerState.health, 70);
+            playSound('coin');
+            showToast(`🏥 Tu sors de l’hôpital. Facture payée : -${(fromCash + fromBank).toLocaleString('fr-FR')} €${bill > 0 ? ' (le reste est effacé)' : ''}`, 'success');
+            if (playerState.currentBuilding === 'spa') exitCurrentBuilding();
+            updateHUD(); saveGame(true);
+        } else if (Math.floor(Date.now() / 1000) !== hospitalTick._last) {
+            hospitalTick._last = Math.floor(Date.now() / 1000);
+            updateHUD();
+        }
+    }
+}
+
+// ---------- CONDUITE EN ÉTAT D'IVRESSE : amendes ----------
+let _dwiAcc = 0;
+function drunkDrivingFine() {
+    const day = getGameClock().dayIdx;
+    if (playerState.dwiLastDay === day) return false;                      // 1 amende max par jour
+    const recent = (playerState.dwiFines || []).filter(d => day - d < 7);   // récidive sur 7 jours
+    const fine = Math.round(120 * Math.pow(1.6, recent.length));
+    const paid = Math.min(Math.floor(playerState.money), fine);
+    playerState.money -= paid;
+    playerState.dwiFines = recent.concat(day);
+    playerState.dwiLastDay = day;
+    if (CAR_FUEL_RATE[playerState.vehicle]) setTimeout(() => loseLicensePoints(3, 'alcool au volant'), 400);
+    playSound('siren');
+    showToast(`🚓 Contrôle d’alcoolémie ! Amende : -${paid.toLocaleString('fr-FR')} €${recent.length ? ` (récidive n°${recent.length + 1} en 7 jours)` : ''}`, 'error');
+    updateHUD(); saveGame(true);
+    return true;
+}
+function drunkDriveHook(dist) {
+    if (!(dist > 0) || playerState.currentBuilding || !playerState.vehicle || playerState.vehicle === 'foot' || alcState.glasses < alcState.tolerance) { _dwiAcc = 0; return; }
+    _dwiAcc += dist;
+    while (_dwiAcc >= 40) {
+        _dwiAcc -= 40;
+        if (Math.random() < 0.4 && drunkDrivingFine()) { _dwiAcc = 0; break; }
+    }
+}
+
 // ---------- CARBURANT ----------
 function cityExtSpeedMult() {
     let m = 1;
+    m *= survivalSpeedMult();
     if (drunkActive()) m *= Math.max(0.4, 1 - drunkState.level * 0.09);
     if (isCar() && !playerState.currentBuilding && playerState.fuel <= 0) m *= 0.12;
     return m;
 }
 function cityExtMoveHook(dist) {
+    drunkDriveHook(dist);
+    radarHook(dist);
     if (!isCar() || playerState.currentBuilding || !(dist > 0)) return;
     playerState.fuel = Math.max(0, (typeof playerState.fuel === 'number' ? playerState.fuel : FUEL_TANK) - dist * CAR_FUEL_RATE[playerState.vehicle] / 100);
 }
@@ -12716,8 +13191,8 @@ const btnCls = 'bg-amber-600 hover:bg-amber-500 text-white font-extrabold px-4 p
 function renderPmuBarHTML() {
     const lvl = drunkLevelNow();
     return `<div class="space-y-3">
-        <div class="bg-amber-950/40 border border-amber-400/40 rounded-xl p-3 text-xs text-amber-100 leading-relaxed">🍻 <strong>Le Zinc :</strong> plus tu bois, plus ça tangue — flou, lenteur, puis vomi et commandes inversées. Les effets durent <strong>15 s</strong> après le dernier verre.
-        <div class="mt-1 text-amber-300 font-bold">${lvl > 0 ? '🥴 Ivresse : ' + lvl.toFixed(1) : '😎 Sobre'}</div></div>
+        <div class="bg-amber-950/40 border border-amber-400/40 rounded-xl p-3 text-xs text-amber-100 leading-relaxed">🍻 <strong>Le Zinc :</strong> 2-3 verres remontent le moral 😄. Chacun tient plus ou moins bien l’alcool : une fois bourré (flou, lenteur, commandes inversées), continuer mène au <strong>coma</strong> : 1 min à la clinique et facture à payer. Plus tu as bu, plus l’alcool met de temps à redescendre. <strong>Conduire bourré</strong> : 40 % de risque d’amende tous les 40 m (120 €, plus cher en cas de récidive, 1 par jour max).
+        <div class="mt-1 text-amber-300 font-bold">${alcoholStatusHtml()}</div></div>
         ${PMU_DRINKS.map(d => `<div class="${cardCls}"><div><div class="font-bold text-sm text-white">${d.icon} ${d.name}</div><div class="text-[11px] text-slate-400">${d.desc}</div></div><button onclick="drinkAtPmu('${d.id}')" class="${btnCls}">${d.price} €</button></div>`).join('')}
     </div>`;
 }
@@ -12823,8 +13298,8 @@ function updateFuelGauge() {
     if (!el) {
         el = document.createElement('div');
         el.id = 'fuel-gauge';
-        el.className = 'fixed bottom-20 right-3 z-20 bg-slate-900/85 border border-slate-600 rounded-xl px-3 py-2 text-[11px] text-white pointer-events-none hidden';
-        el.innerHTML = '<div class="font-bold">⛽ Carburant</div><div class="w-28 h-2.5 bg-slate-700 rounded-full mt-1 overflow-hidden"><div id="fuel-fill" class="h-full bg-emerald-400"></div></div><div id="fuel-txt" class="mt-0.5 text-slate-300"></div>';
+        el.className = 'fixed bottom-20 right-3 z-20 bg-slate-900/85 border border-slate-600 rounded-xl px-3 py-2 text-[11px] text-white pointer-events-auto hidden';
+        el.innerHTML = '<div class="font-bold">⛽ Carburant</div><div class="w-28 h-2.5 bg-slate-700 rounded-full mt-1 overflow-hidden"><div id="fuel-fill" class="h-full bg-emerald-400"></div></div><div id="fuel-txt" class="mt-0.5 text-slate-300"></div><div class="mt-1 flex gap-1"><button onclick="adjustLimiter(-10)" class="rounded bg-slate-700 hover:bg-slate-600 px-2 py-0.5 text-[11px] font-bold">−</button><button id="limiter-btn" onclick="toggleLimiter()" title="Molette de la souris en conduite : régler la vitesse limite" class="flex-1 rounded bg-slate-700 hover:bg-slate-600 px-1 py-0.5 text-[10px] font-bold"></button><button onclick="adjustLimiter(10)" class="rounded bg-slate-700 hover:bg-slate-600 px-2 py-0.5 text-[11px] font-bold">+</button></div>';
         document.body.appendChild(el);
     }
     const show = isCar();
@@ -12834,7 +13309,22 @@ function updateFuelGauge() {
     const fill = document.getElementById('fuel-fill');
     fill.style.width = pct + '%';
     fill.className = 'h-full ' + (pct < 20 ? 'bg-red-500' : 'bg-emerald-400');
+    const lb = document.getElementById('limiter-btn');
+    if (lb) { lb.textContent = (playerState.limiter ? '🟢 ' : '⚪ ') + 'Limiteur ' + limiterKmh() + (playerState.limiter ? ' ON' : ' OFF'); }
     document.getElementById('fuel-txt').textContent = playerState.fuel <= 0 ? '🚨 Panne sèche !' : `${playerState.fuel.toFixed(0)} L`;
+}
+const KMH_PER_U = 50 / 16.5; // 16,5 unités/s = 50 km/h (limite des radars)
+const limiterKmh = () => playerState.limiterKmh || 50;
+function toggleLimiter() {
+    playerState.limiter = !playerState.limiter;
+    showToast(playerState.limiter ? `🟢 Limiteur activé à ${limiterKmh()} km/h (limite en ville : 50).` : '⚪ Limiteur désactivé : attention aux radars !', 'info');
+    updateFuelGauge();
+}
+function adjustLimiter(d) {
+    playerState.limiterKmh = Math.max(10, Math.min(90, limiterKmh() + d));
+    playerState.limiter = true;
+    showToast(`🟢 Limiteur réglé sur ${limiterKmh()} km/h`, 'info');
+    updateFuelGauge();
 }
 let lowFuelWarnedAt = 0;
 function cityExtTick() {
@@ -12851,6 +13341,7 @@ function cityExtTick() {
             lowFuelWarnedAt = Date.now();
             showToast('⛽ Réservoir presque vide : cherche la station essence !', 'error');
         }
+        hospitalTick();
         if (pendingPuddle && drunkActive() && !playerState.currentBuilding) { pendingPuddle = false; spawnVomitPuddle(); }
         if (drunkState.level > 0 && !drunkActive()) {
             pendingPuddle = false;
@@ -12862,6 +13353,441 @@ function cityExtTick() {
     } catch (e) { /* ne jamais bloquer le jeu */ }
 }
 setInterval(cityExtTick, 300);
+
+// ====================================================================
+// NOUVEAUTÉS : permis à points, météo, faim, poker vidéo, commerces
+// ====================================================================
+const LICENSE_PRICE = 1800, LICENSE_MAX_POINTS = 12, RADAR_LIMIT = 16.5, RADAR_Z = [-30, 30, 72];
+function ensureNew() {
+    const p = playerState;
+    if (!p.license) p.license = { owned: Object.keys(CAR_FUEL_RATE).some(k => (p.ownedItems || []).includes(k)), points: LICENSE_MAX_POINTS, regenDay: -1 };
+    if (typeof p.hunger !== 'number') p.hunger = 100;
+    if (!p.biz) p.biz = {};
+}
+function licenseValid() { ensureNew(); return !!(playerState.license.owned && playerState.license.points > 0); }
+
+function loseLicensePoints(n, why) {
+    ensureNew();
+    const L = playerState.license;
+    if (!L.owned) return;
+    L.points = Math.max(0, L.points - n);
+    L.regenDay = getGameClock().dayIdx;
+    if (L.points <= 0) {
+        L.owned = false;
+        if (CAR_FUEL_RATE[playerState.vehicle]) { playerState.vehicle = 'foot'; refreshPlayerAppearance(); }
+        showToast(`🚫 PERMIS INVALIDÉ (${why}) ! Repasse-le à l’Auto-École (${LICENSE_PRICE.toLocaleString('fr-FR')} €).`, 'error');
+    } else {
+        showToast(`📉 -${n} point(s) sur ton permis (${why}) : ${L.points}/${LICENSE_MAX_POINTS}`, 'error');
+    }
+    updateHUD(); saveGame(true);
+}
+function buyLicense() {
+    ensureNew();
+    const L = playerState.license;
+    if (L.owned) return showToast('✅ Ton permis est déjà valide.', 'info');
+    if (playerState.money < LICENSE_PRICE) return showToast(`❌ Il te faut ${LICENSE_PRICE.toLocaleString('fr-FR')} € !`, 'error');
+    playerState.money -= LICENSE_PRICE;
+    L.owned = true; L.points = LICENSE_MAX_POINTS; L.regenDay = getGameClock().dayIdx;
+    playSound('win');
+    showToast(`🪪 Permis obtenu ! ${LICENSE_MAX_POINTS} points.`, 'success');
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+
+// ---- radars sur l'avenue ----
+const _radarLast = {};
+let _prevPos = null, _prevT = 0, _radarBuilt = false;
+function radarHook(dist) {
+    const p = playerState, now = performance.now();
+    if (_prevPos && !p.currentBuilding && CAR_FUEL_RATE[p.vehicle] && Math.abs(p.pos.x) < 9) {
+        const dt = (now - _prevT) / 1000;
+        if (dt > 0.001) {
+            const speed = dist / dt;
+            RADAR_Z.forEach(rz => {
+                if ((_prevPos.z - rz) * (p.pos.z - rz) < 0 && speed > RADAR_LIMIT + 0.5 && now - (_radarLast[rz] || 0) > 25000) {
+                    _radarLast[rz] = now;
+                    const big = speed > RADAR_LIMIT * 1.3;
+                    const fine = Math.min(Math.floor(p.money), big ? 300 : 135);
+                    p.money -= fine;
+                    playSound('siren');
+                    showToast(`📸 FLASH ! Excès de vitesse : -${fine} €`, 'error');
+                    setTimeout(() => loseLicensePoints(big ? 2 : 1, 'excès de vitesse'), 400);
+                }
+            });
+        }
+    }
+    _prevPos = { x: p.pos.x, z: p.pos.z }; _prevT = now;
+}
+function buildRadars() {
+    if (_radarBuilt || typeof exteriorGroup === 'undefined' || !exteriorGroup || exteriorGroup.children.length < 5) return;
+    _radarBuilt = true;
+    RADAR_Z.forEach(rz => {
+        [-9.4, 9.4].forEach(x => {
+            const g = new THREE.Group();
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 4.2, 8), new THREE.MeshStandardMaterial({ color: 0x64748b }));
+            pole.position.y = 2.1;
+            const box = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.7), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+            box.position.y = 4.3;
+            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1 }));
+            eye.position.set(x > 0 ? -0.4 : 0.4, 4.3, 0);
+            g.add(pole, box, eye);
+            g.position.set(x, 0.25, rz);
+            exteriorGroup.add(g);
+        });
+        // panneaux de limitation + avertissement radar, en amont de chaque radar (dans les deux sens)
+        [-22, 22].forEach(dz => [-9.4, 9.4].forEach(x => {
+            const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+            const c = cv.getContext('2d');
+            c.fillStyle = '#fff'; c.beginPath(); c.arc(64, 64, 62, 0, 7); c.fill();
+            c.strokeStyle = '#dc2626'; c.lineWidth = 12; c.beginPath(); c.arc(64, 64, 54, 0, 7); c.stroke();
+            c.fillStyle = '#111'; c.font = 'bold 56px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('50', 64, 68);
+            const tex = new THREE.CanvasTexture(cv);
+            const g = new THREE.Group();
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3, 8), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+            pole.position.y = 1.5;
+            const mat = new THREE.MeshBasicMaterial({ map: tex });
+            const f = new THREE.Mesh(new THREE.CircleGeometry(0.75, 24), mat); f.position.set(0, 3.3, 0.06);
+            const bk = new THREE.Mesh(new THREE.CircleGeometry(0.75, 24), mat); bk.position.set(0, 3.3, -0.06); bk.rotation.y = Math.PI;
+            const tag = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.4, 0.08), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, emissive: 0x1d4ed8, emissiveIntensity: 0.4 }));
+            tag.position.set(0, 2.35, 0);
+            g.add(pole, f, bk, tag);
+            g.position.set(x, 0.25, rz + dz);
+            exteriorGroup.add(g);
+        }));
+    });
+}
+
+// ---- météo partagée (même ciel pour tous, change toutes les 5 min) ----
+const WEATHER_TYPES = {
+    clear: { icon: '☀️', name: 'Dégagé', fog: 0.0042, rain: 0 },
+    cloud: { icon: '☁️', name: 'Nuageux', fog: 0.0052, rain: 0 },
+    rain:  { icon: '🌧️', name: 'Pluie', fog: 0.0075, rain: 0.8 },
+    storm: { icon: '⛈️', name: 'Orage', fog: 0.0095, rain: 1 },
+    fog:   { icon: '🌫️', name: 'Brouillard', fog: 0.016, rain: 0 }
+};
+let _wBlock = -1, _wKey = 'clear';
+function currentWeatherKey() {
+    const block = Math.floor(syncTime() / 300000);
+    if (block !== _wBlock) {
+        _wBlock = block;
+        let a = (block * 2654435761 + 977) >>> 0;
+        a = Math.imul(a ^ (a >>> 15), 2246822507) >>> 0;
+        a = (a ^ (a >>> 13)) >>> 0;
+        const r = (a % 1000) / 1000;
+        _wKey = r < 0.45 ? 'clear' : r < 0.70 ? 'cloud' : r < 0.88 ? 'rain' : r < 0.94 ? 'storm' : 'fog';
+    }
+    return _wKey;
+}
+function weatherSpeedMult() {
+    const k = currentWeatherKey();
+    return ((k === 'rain' || k === 'storm') && playerState.vehicle !== 'foot' && !playerState.currentBuilding) ? 0.94 : 1;
+}
+let _rain = null, _rainDrops = null, _wLevel = 0, _bolt = 0, _nextBolt = 0;
+function buildRain() {
+    const N = 700, pos = new Float32Array(N * 6);
+    _rainDrops = [];
+    for (let i = 0; i < N; i++) _rainDrops.push({ x: (Math.random() - 0.5) * 80, y: Math.random() * 40, z: (Math.random() - 0.5) * 80 });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    _rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xbcd3f2, transparent: true, opacity: 0.4 }));
+    _rain.frustumCulled = false;
+    scene.add(_rain);
+}
+function updateWeather(dt) {
+    if (typeof scene === 'undefined' || !scene || typeof camera === 'undefined' || !camera) return;
+    const outside = !playerState.currentBuilding;
+    const w = WEATHER_TYPES[currentWeatherKey()];
+    _wLevel += ((outside ? w.rain : 0) - _wLevel) * Math.min(1, dt * 0.6);
+    if (scene.fog && scene.fog.density !== undefined) {
+        scene.fog.density += ((outside ? w.fog : 0.0042) - scene.fog.density) * Math.min(1, dt * 0.5);
+    }
+    if (!_rain) buildRain();
+    _rain.visible = outside && _wLevel > 0.05;
+    if (_rain.visible) {
+        const arr = _rain.geometry.attributes.position.array;
+        for (let i = 0; i < _rainDrops.length; i++) {
+            const d = _rainDrops[i];
+            d.y -= 48 * dt;
+            if (d.y < 0) d.y += 40;
+            const o = i * 6;
+            arr[o] = d.x; arr[o + 1] = d.y; arr[o + 2] = d.z;
+            arr[o + 3] = d.x - 0.08; arr[o + 4] = d.y + 0.9; arr[o + 5] = d.z;
+        }
+        _rain.geometry.attributes.position.needsUpdate = true;
+        _rain.position.set(camera.position.x, 0, camera.position.z);
+        _rain.material.opacity = 0.15 + 0.3 * _wLevel;
+    }
+    if (typeof ambientLight !== 'undefined' && ambientLight) ambientLight.intensity *= (1 - 0.22 * _wLevel);
+    if (typeof sunLight !== 'undefined' && sunLight) sunLight.intensity *= (1 - 0.4 * _wLevel);
+    const nowMs = Date.now();
+    if (outside && _wKey === 'storm' && nowMs > _nextBolt) { _bolt = 1; _nextBolt = nowMs + 7000 + Math.random() * 9000; }
+    _bolt = Math.max(0, _bolt - dt * 3.5);
+    if (_bolt > 0 && typeof ambientLight !== 'undefined' && ambientLight) ambientLight.intensity += 1.6 * _bolt;
+}
+
+// ---- faim & fatigue (léger : jamais bloquant) ----
+function survivalSpeedMult() {
+    ensureNew();
+    let m = weatherSpeedMult();
+    if (playerState.hunger < 20) m *= 0.92;
+    if (playerState.energy < 12) m *= 0.92;
+    return m;
+}
+let _starveAt = 0, _hungerWarn = 0;
+function survivalTick() {
+    try {
+        ensureNew();
+        const p = playerState;
+        p.hunger = Math.max(0, p.hunger - 100 / 2100);       // 0 % en ~35 min sans manger
+        if (p.hunger < 30 && _hungerWarn < 1) { _hungerWarn = 1; showToast('🍽️ Tu commences à avoir faim… (Intermarché, tacos, burger…)', 'info'); }
+        if (p.hunger < 10 && _hungerWarn < 2) { _hungerWarn = 2; showToast('😵 Tu as très faim : tu ralentis !', 'error'); }
+        if (p.hunger > 50) _hungerWarn = 0;
+        if (p.hunger <= 0 && Date.now() - _starveAt > 15000) { _starveAt = Date.now(); p.health = Math.max(15, p.health - 1); }
+        const L = p.license, day = getGameClock().dayIdx;
+        if (L && L.owned && L.points < LICENSE_MAX_POINTS && day > (L.regenDay ?? -1)) {
+            L.points++; L.regenDay = day;
+            showToast(`🪪 +1 point récupéré (${L.points}/${LICENSE_MAX_POINTS})`, 'info');
+        }
+        buildRadars();
+        bizAutoCollect();
+        let el = document.getElementById('weather-badge');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'weather-badge';
+            el.style.cssText = 'position:fixed;top:58px;right:8px;z-index:40;pointer-events:none;';
+            el.className = 'bg-slate-900/80 border border-slate-600 rounded-xl px-2 py-1 text-[11px] font-bold text-white';
+            document.body.appendChild(el);
+        }
+        const w = WEATHER_TYPES[currentWeatherKey()];
+        el.innerHTML = `${w.icon} ${w.name}` + (p.hunger < 45 ? ` • <span class="${p.hunger < 20 ? 'text-rose-300' : 'text-amber-300'}">🍽️ ${Math.round(p.hunger)}%</span>` : '') + (L && L.owned && L.points < LICENSE_MAX_POINTS ? ` • 🪪 ${L.points}` : '');
+    } catch (e) { /* ne jamais bloquer le jeu */ }
+}
+setInterval(survivalTick, 1000);
+[['buyIntermarcheItem', 30], ['buyBurgerKingMenu', 45], ['buyEtoileMenu', 60]].forEach(([name, gain]) => {
+    const orig = window[name];
+    if (typeof orig !== 'function') return;
+    window[name] = function (...args) {
+        const before = playerState.money;
+        const r = orig.apply(this, args);
+        if (playerState.money < before && !(name === 'buyIntermarcheItem' && args[4] === true)) {
+            ensureNew(); playerState.hunger = Math.min(100, playerState.hunger + gain);
+        }
+        return r;
+    };
+});
+(function () {
+    const origRest = window.restAtHome;
+    if (typeof origRest === 'function') window.restAtHome = function () { origRest.apply(this, arguments); ensureNew(); playerState.hunger = Math.min(100, playerState.hunger + 30); };
+})();
+
+// ---- poker vidéo (5 cartes, tirage) au casino ----
+const POKER_BETS = [100, 500, 2500, 10000, 50000];
+const POKER_PAY = [['Quinte flush royale', 250], ['Quinte flush', 50], ['Carré', 25], ['Full', 8], ['Couleur', 5], ['Suite', 4], ['Brelan', 3], ['Double paire', 2], ['Paire de valets ou mieux', 1]];
+let poker = { phase: 'bet', bet: 500, deck: [], hand: [], held: [false, false, false, false, false], res: null };
+function pokerEval(h) {
+    const rk = h.map(c => c.r).sort((a, b) => a - b);
+    const cnt = {};
+    rk.forEach(r => { cnt[r] = (cnt[r] || 0) + 1; });
+    const groups = Object.values(cnt).sort((a, b) => b - a);
+    const flush = h.every(c => c.s === h[0].s);
+    const straight = new Set(rk).size === 5 && (rk[4] - rk[0] === 4 || rk.join() === '2,3,4,5,14');
+    if (straight && flush && rk[0] === 10) return { name: 'Quinte flush royale', mult: 250 };
+    if (straight && flush) return { name: 'Quinte flush', mult: 50 };
+    if (groups[0] === 4) return { name: 'Carré', mult: 25 };
+    if (groups[0] === 3 && groups[1] === 2) return { name: 'Full', mult: 8 };
+    if (flush) return { name: 'Couleur', mult: 5 };
+    if (straight) return { name: 'Suite', mult: 4 };
+    if (groups[0] === 3) return { name: 'Brelan', mult: 3 };
+    if (groups[0] === 2 && groups[1] === 2) return { name: 'Double paire', mult: 2 };
+    if (groups[0] === 2) {
+        const pr = Number(Object.keys(cnt).find(k => cnt[k] === 2));
+        if (pr >= 11) return { name: 'Paire de valets ou mieux', mult: 1 };
+    }
+    return { name: 'Rien', mult: 0 };
+}
+function pokerSetBet(b) { if (poker.phase === 'bet') { poker.bet = b; renderActivityBody(); } }
+function pokerDeal() {
+    if (poker.phase !== 'bet') return;
+    if (playerState.money < poker.bet) return showToast('❌ Pas assez de cash pour cette mise !', 'error');
+    playerState.money -= poker.bet;
+    const d = [];
+    for (let s = 0; s < 4; s++) for (let r = 2; r <= 14; r++) d.push({ r, s });
+    for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
+    poker.deck = d; poker.hand = d.splice(0, 5); poker.held = [false, false, false, false, false]; poker.phase = 'draw'; poker.res = null;
+    playSound('click'); updateHUD(); renderActivityBody();
+}
+function pokerToggle(i) { if (poker.phase === 'draw') { poker.held[i] = !poker.held[i]; renderActivityBody(); } }
+function pokerDraw() {
+    if (poker.phase !== 'draw') return;
+    for (let i = 0; i < 5; i++) if (!poker.held[i]) poker.hand[i] = poker.deck.pop();
+    const r = pokerEval(poker.hand);
+    const gain = poker.bet * r.mult;
+    playerState.money += gain;
+    if (gain > 0) playerState.totalEarned = (playerState.totalEarned || 0) + gain;
+    poker.phase = 'bet'; poker.res = { name: r.name, gain, mult: r.mult };
+    playSound(gain > poker.bet ? 'win' : 'click');
+    showToast(r.mult > 0 ? `♠️ ${r.name} ! +${gain.toLocaleString('fr-FR')} €` : '♠️ Rien cette fois…', r.mult > 0 ? 'success' : 'info');
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+function pokerCardHtml(c, i) {
+    const label = ({ 11: 'V', 12: 'D', 13: 'R', 14: 'A' }[c.r] || c.r) + ['♠', '♥', '♦', '♣'][c.s];
+    const red = c.s === 1 || c.s === 2;
+    const held = poker.held[i] && poker.phase === 'draw';
+    return `<button onclick="pokerToggle(${i})" class="${held ? 'ring-2 ring-amber-400 -translate-y-1' : ''} bg-white ${red ? 'text-rose-600' : 'text-slate-900'} font-extrabold text-lg rounded-lg w-12 h-16 shadow">${label}${held ? '<div class="text-[9px] text-amber-600">GARDÉE</div>' : ''}</button>`;
+}
+function renderPokerHtml() {
+    const hand = poker.hand.length ? poker.hand.map(pokerCardHtml).join('') : '<div class="text-slate-400 text-xs py-5">Choisis ta mise puis distribue.</div>';
+    return `<div class="space-y-3">
+        <div class="bg-emerald-950/50 border border-emerald-400/40 rounded-xl p-3 text-xs text-emerald-100 leading-relaxed">♠️ <strong>Poker vidéo :</strong> tu reçois 5 cartes, garde celles que tu veux (touche-les), puis tire les autres. Plus la main est forte, plus le gain est gros.</div>
+        <div class="flex flex-wrap gap-1.5">${POKER_BETS.map(b => `<button onclick="pokerSetBet(${b})" class="${poker.bet === b ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-white'} font-bold px-2.5 py-1.5 rounded-lg text-xs">${b.toLocaleString('fr-FR')} €</button>`).join('')}</div>
+        <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 flex justify-center gap-1.5 min-h-[5rem] items-center">${hand}</div>
+        ${poker.res ? `<div class="text-center text-sm font-extrabold ${poker.res.mult > 0 ? 'text-emerald-300' : 'text-slate-300'}">${poker.res.mult > 0 ? '🎉 ' + poker.res.name + ' : +' + poker.res.gain.toLocaleString('fr-FR') + ' €' : 'Pas de combinaison'}</div>` : ''}
+        ${poker.phase === 'bet'
+            ? `<button onclick="pokerDeal()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-2.5 rounded-xl text-sm">🃏 Distribuer (${poker.bet.toLocaleString('fr-FR')} €)</button>`
+            : `<button onclick="pokerDraw()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold py-2.5 rounded-xl text-sm">🔁 Tirer les cartes</button>`}
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-2 text-[11px] text-slate-300 grid grid-cols-2 gap-x-3">${POKER_PAY.map(([n, m]) => `<div class="flex justify-between"><span>${n}</span><strong class="text-amber-300">×${m}</strong></div>`).join('')}</div>
+    </div>`;
+}
+
+// ---- commerces à acheter et gérer ----
+const BIZ_MAX = 10;
+const BIZ = {
+    bakery:   { name: 'Boulangerie Lucky', icon: '🥖', price: 20000, base: 8, weather: { cloud: 1.1, rain: 0.9 }, wtxt: 'Nuageux +10 %, pluie -10 %', pos: [41, -58], w: 10, d: 10, h: 6.5, color: '#f59e0b', hex: 0xb45309 },
+    fastfood: { name: 'Fast-Food Lucky Burger', icon: '🍔', price: 120000, base: 60, weather: { rain: 1.2, storm: 1.2 }, wtxt: 'Pluie et orage +20 % (commandes à emporter)', pos: [41, -74], w: 11, d: 11, h: 7.5, color: '#ef4444', hex: 0x991b1b },
+    garage:   { name: 'Garage & Lavage Auto', icon: '🚗', price: 450000, base: 165, weather: { clear: 1.2, rain: 0.85 }, wtxt: 'Grand soleil +20 %, pluie -15 %', pos: [41, 86], w: 12, d: 12, h: 8, color: '#22c55e', hex: 0x166534 },
+    hotel:    { name: 'Hôtel Lucky Palace', icon: '🏨', price: 1200000, base: 520, weather: { storm: 1.2, rain: 1.1, fog: 1.1 }, wtxt: 'Orage +20 %, pluie et brouillard +10 %', pos: [-37.5, -30], w: 12, d: 12, h: 14, color: '#a855f7', hex: 0x6b21a8, door: 'south' }
+};
+function bizSt(k) { ensureNew(); return playerState.biz[k] || (playerState.biz[k] = { lvl: 0, last: 0, spent: 0, boostUntil: 0, adReady: 0, mgr: false }); }
+const bizRate = (k, lvl) => BIZ[k].base * Math.pow(1.45, lvl - 1);
+const bizUpCost = (k, lvl) => Math.round(BIZ[k].price * 0.5 * Math.pow(1.45, lvl - 1));
+function bizMult(k) {
+    const st = bizSt(k);
+    let m = 1;
+    if (Date.now() < st.boostUntil) m *= 1.8;
+    const wm = BIZ[k].weather[currentWeatherKey()];
+    if (wm) m *= wm;
+    if (st.mgr) m *= 0.9;
+    return m;
+}
+function bizPending(k) {
+    const st = bizSt(k);
+    if (st.lvl < 1) return 0;
+    const el = Math.min((Date.now() - st.last) / 1000, 900 + 300 * st.lvl);
+    return Math.floor(bizRate(k, st.lvl) * bizMult(k) * el);
+}
+function bizTotalValue() { ensureNew(); return Object.values(playerState.biz).reduce((s, st) => s + (st.lvl >= 1 ? (st.spent || 0) : 0), 0); }
+function bizCollect(k, auto) {
+    const st = bizSt(k), g = bizPending(k);
+    if (g <= 0) return;
+    st.last = Date.now();
+    playerState.money += g; playerState.totalEarned = (playerState.totalEarned || 0) + g;
+    if (!auto) { playSound('coin'); showToast(`💰 ${BIZ[k].name} : +${g.toLocaleString('fr-FR')} €`, 'success'); updateHUD(); saveGame(true); renderActivityBody(); }
+}
+let _bizAutoAt = 0;
+function bizAutoCollect() {
+    if (Date.now() - _bizAutoAt < 5000) return;
+    _bizAutoAt = Date.now();
+    let any = false;
+    Object.keys(BIZ).forEach(k => { const st = bizSt(k); if (st.lvl >= 1 && st.mgr && bizPending(k) > 0) { bizCollect(k, true); any = true; } });
+    if (any) updateHUD();
+}
+function bizBuy(k) {
+    const st = bizSt(k), b = BIZ[k];
+    if (st.lvl >= 1) return;
+    if (playerState.money < b.price) return showToast(`❌ Il te faut ${b.price.toLocaleString('fr-FR')} € !`, 'error');
+    playerState.money -= b.price;
+    st.lvl = 1; st.spent = b.price; st.last = Date.now();
+    playSound('win'); showToast(`🏪 ${b.name} achetée ! Elle te rapporte déjà de l’argent.`, 'success');
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+function bizUpgrade(k) {
+    const st = bizSt(k);
+    if (st.lvl < 1 || st.lvl >= BIZ_MAX) return;
+    const cost = bizUpCost(k, st.lvl);
+    if (playerState.money < cost) return showToast(`❌ Il te faut ${cost.toLocaleString('fr-FR')} € !`, 'error');
+    bizCollect(k, true);
+    playerState.money -= cost; st.spent += cost; st.lvl++;
+    playSound('win'); showToast(`📈 ${BIZ[k].name} niveau ${st.lvl} !`, 'success');
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+function bizAd(k) {
+    const st = bizSt(k), cost = Math.round(bizRate(k, st.lvl) * 240);
+    if (st.lvl < 1 || Date.now() < st.adReady) return;
+    if (playerState.money < cost) return showToast(`❌ Il te faut ${cost.toLocaleString('fr-FR')} € !`, 'error');
+    bizCollect(k, true);
+    playerState.money -= cost; st.boostUntil = Date.now() + 600000; st.adReady = Date.now() + 900000;
+    playSound('coin'); showToast('📣 Campagne de pub lancée : ×1,8 pendant 10 min !', 'success');
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+function bizHire(k) {
+    const st = bizSt(k), cost = Math.round(BIZ[k].price * 1.5);
+    if (st.lvl < 1 || st.mgr) return;
+    if (playerState.money < cost) return showToast(`❌ Il te faut ${cost.toLocaleString('fr-FR')} € !`, 'error');
+    bizCollect(k, true);
+    playerState.money -= cost; st.mgr = true;
+    playSound('win'); showToast('🧑‍💼 Gérant embauché : la caisse se vide toute seule (commission 10 %).', 'success');
+    updateHUD(); saveGame(true); renderActivityBody();
+}
+function renderBizHtml(k) {
+    const b = BIZ[k], st = bizSt(k), fmt = n => Math.round(n).toLocaleString('fr-FR');
+    const head = `<div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 text-xs text-slate-200 leading-relaxed">${b.icon} <strong>${b.name}</strong><br>Bonus météo : ${b.wtxt}. Revenu de base : ${fmt(b.base)} €/s au niveau 1.</div>`;
+    if (st.lvl < 1) {
+        return `<div class="space-y-3">${head}<button onclick="bizBuy('${k}')" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-3 rounded-xl text-sm">🏪 Acheter pour ${fmt(b.price)} €</button><div class="text-[11px] text-slate-400">Chaque joueur possède son propre commerce. Le revenu s’accumule dans la caisse (plafond selon le niveau) : passe l’encaisser, ou embauche un gérant.</div></div>`;
+    }
+    const rate = bizRate(k, st.lvl) * bizMult(k), cap = 900 + 300 * st.lvl, pend = bizPending(k);
+    const upCost = bizUpCost(k, st.lvl), adCost = Math.round(bizRate(k, st.lvl) * 240), hireCost = Math.round(b.price * 1.5);
+    const adWait = Math.max(0, Math.ceil((st.adReady - Date.now()) / 1000));
+    const btn = (on, cls, txt, fn) => `<button onclick="${on ? fn : ''}" class="${on ? cls : 'bg-slate-800 opacity-60'} text-white font-bold py-2 rounded-xl text-xs w-full">${txt}</button>`;
+    return `<div class="space-y-2">${head}
+        <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 text-xs space-y-1">
+            <div class="flex justify-between font-bold text-white"><span>Niveau ${st.lvl} / ${BIZ_MAX}</span><span class="text-emerald-300">+${rate.toFixed(1)} €/s</span></div>
+            <div class="flex justify-between text-slate-300"><span>💰 Caisse</span><strong class="text-amber-300">${fmt(pend)} € (plafond ${Math.round(cap / 60)} min)</strong></div>
+            ${Date.now() < st.boostUntil ? '<div class="text-amber-300 font-bold">📣 Pub en cours : ×1,8</div>' : ''}
+            ${st.mgr ? '<div class="text-sky-300 font-bold">🧑‍💼 Gérant : encaissement automatique (-10 %)</div>' : ''}
+        </div>
+        ${st.mgr ? '' : btn(pend > 0, 'bg-emerald-600 hover:bg-emerald-500', `💰 Encaisser ${fmt(pend)} €`, `bizCollect('${k}')`)}
+        ${st.lvl >= BIZ_MAX ? '<div class="text-center text-xs font-bold text-amber-300">🏆 Niveau maximum</div>' : btn(playerState.money >= upCost, 'bg-indigo-600 hover:bg-indigo-500', `📈 Améliorer (${fmt(upCost)} €)`, `bizUpgrade('${k}')`)}
+        ${btn(adWait === 0 && playerState.money >= adCost, 'bg-amber-600 hover:bg-amber-500', adWait > 0 ? `📣 Pub disponible dans ${adWait}s` : `📣 Campagne de pub ×1,8 pendant 10 min (${fmt(adCost)} €)`, `bizAd('${k}')`)}
+        ${st.mgr ? '' : btn(playerState.money >= hireCost, 'bg-sky-600 hover:bg-sky-500', `🧑‍💼 Embaucher un gérant (${fmt(hireCost)} €)`, `bizHire('${k}')`)}
+    </div>`;
+}
+function renderLicenseHtml() {
+    ensureNew();
+    const L = playerState.license, valid = licenseValid(), pct = Math.round(L.points / LICENSE_MAX_POINTS * 100);
+    return `<div class="space-y-3">
+        <div class="bg-sky-950/50 border border-sky-400/40 rounded-xl p-3 text-xs text-sky-100 leading-relaxed">🪪 <strong>Auto-École Lucky :</strong> il faut un permis <strong>valide</strong> pour acheter ou conduire une voiture. Alcool au volant : -3 points. Excès de vitesse (radars sur l’avenue) : -1 ou -2 points. À 0 point, le permis est <strong>invalidé</strong> : il faut le <strong>repayer</strong>. +1 point par jour de jeu sans infraction.</div>
+        <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 space-y-2">
+            <div class="flex justify-between text-sm font-bold text-white"><span>${valid ? '✅ Permis valide' : '🚫 Pas de permis valide'}</span><span>${L.owned ? L.points : 0} / ${LICENSE_MAX_POINTS} pts</span></div>
+            <div class="w-full bg-slate-900 h-2.5 rounded-full overflow-hidden"><div class="${pct > 50 ? 'bg-emerald-500' : pct > 25 ? 'bg-amber-400' : 'bg-rose-500'} h-full" style="width:${L.owned ? pct : 0}%"></div></div>
+        </div>
+        ${L.owned ? '' : `<button onclick="buyLicense()" class="w-full bg-sky-600 hover:bg-sky-500 text-white font-extrabold py-3 rounded-xl text-sm">🪪 Passer le permis (${LICENSE_PRICE.toLocaleString('fr-FR')} €)</button>`}
+    </div>`;
+}
+function renderNewTabs(body, tab) {
+    if (tab === 'poker') { body.innerHTML = renderPokerHtml(); return true; }
+    if (tab === 'license') { body.innerHTML = renderLicenseHtml(); return true; }
+    if (tab && tab.indexOf('biz_') === 0 && BIZ[tab.slice(4)]) { body.innerHTML = renderBizHtml(tab.slice(4)); return true; }
+    return false;
+}
+
+// ---- nouveaux bâtiments ----
+(function () {
+    const add = b => { if (!BUILDINGS.some(x => x.id === b.id)) BUILDINGS.push(b); };
+    add({
+        id: 'autoecole', name: 'Auto-École Lucky', tag: 'Permis de conduire • Points • Radars', icon: '🪪', color: '#38bdf8', hex: 0x0369a1,
+        x: 41, z: -42, w: 11, d: 11, h: 7, doorSide: 'west', interiorFloor: 0x0c1a2b, interiorWall: 0x16324f,
+        stations: [{ id: 'license_desk', label: 'Bureau du Permis', icon: '🪪', x: 0, z: -3, tab: 'license' }]
+    });
+    Object.keys(BIZ).forEach(k => {
+        const b = BIZ[k];
+        add({
+            id: 'biz_' + k, name: b.name, tag: 'Commerce à acheter et gérer • Revenus passifs', icon: b.icon, color: b.color, hex: b.hex,
+            x: b.pos[0], z: b.pos[1], w: b.w, d: b.d, h: b.h, doorSide: b.door || 'west', interiorFloor: 0x1c1917, interiorWall: 0x44403c,
+            stations: [{ id: 'biz_' + k, label: 'Gérer : ' + b.name, icon: b.icon, x: 0, z: -3, tab: 'biz_' + k }]
+        });
+    });
+    const casino = BUILDINGS.find(b => b.id === 'casino');
+    if (casino && !casino.stations.some(s => s.id === 'poker_table')) casino.stations.push({ id: 'poker_table', label: 'Poker Vidéo', icon: '♠️', x: 0, z: -6.3, tab: 'poker' });
+})();
 
 // --- BOURSE PARTAGÉE : mêmes cours pour tous les joueurs (simulation déterministe sur l'horloge) ---
 const BASE_STOCKS = JSON.parse(JSON.stringify(STOCKS));
@@ -12965,7 +13891,12 @@ function animateLoop(now) {
     lastFrameTime = now || performance.now();
 
     const isDay = playerState.timeOfDay >= 7 && playerState.timeOfDay <= 19;
-    updateAtmosphere(dt);
+    const skyColor = new THREE.Color(isDay ? 0x38bdf8 : 0x060913);
+    if (scene && scene.background) scene.background.lerp(skyColor, dt * 1.5);
+    if (scene && scene.fog) scene.fog.color.lerp(skyColor, dt * 1.5);
+    if (ambientLight) ambientLight.intensity = isDay ? 1.05 : 0.45;
+    if (sunLight) sunLight.intensity = isDay ? 1.35 : 0.25;
+    updateWeather(dt);
 
     trafficSignalTimer += dt;
     const prevPhase = trafficSignalPhase;
@@ -13198,7 +14129,8 @@ function animateLoop(now) {
 
     const baseSpeedMap = { foot: 10.5, scooter: 15.0, twingo: 16.0, clio2: 17.0, clio3: 17.8, taxi_car: 17.5, peugeot206: 18.5, sportscar: 20.5, supercar: 25.0, hypercar: 29.0, racing_bike: 19.5 };
     // À l'intérieur d'un bâtiment, tous les véhicules roulent à la vitesse d'un piéton
-    const moveSpeed = isInPrison() ? 4.5 : (playerState.currentBuilding ? 10.5 : (baseSpeedMap[playerState.vehicle] || 10.5)) * cityExtSpeedMult();
+    let moveSpeed = isInPrison() ? 4.5 : (playerState.currentBuilding ? 10.5 : (baseSpeedMap[playerState.vehicle] || 10.5)) * cityExtSpeedMult();
+    if (playerState.limiter && !playerState.currentBuilding && CAR_FUEL_RATE[playerState.vehicle]) moveSpeed = Math.min(moveSpeed, limiterKmh() / KMH_PER_U);
 
     let nextX = playerState.pos.x + (moveX * moveSpeed + knockbackVel.x) * dt;
     let nextZ = playerState.pos.z + (moveZ * moveSpeed + knockbackVel.z) * dt;
