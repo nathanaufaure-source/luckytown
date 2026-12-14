@@ -436,7 +436,7 @@
             ];
             // Nettoyage toutes les 30 s : un joueur sans signal depuis 30 s disparaît de l'écran ; son nœud de PRÉSENCE (jamais sa sauvegarde dans saves/) n'est supprimé qu'après 2 h sans signal
             const pruneTimer = setInterval(() => {
-                const now = Date.now();
+                const now = syncTime();
                 Object.keys(cache).forEach(id => {
                     if (id !== this.uid && now - (cache[id].updatedAt || 0) > 2 * 60 * 60 * 1000) remove(ref(this.db, `rooms/${roomCode}/players/${id}`)).catch(() => {});
                 });
@@ -464,7 +464,7 @@
         // à l'arrêt : simple battement de cœur toutes les 8 s ; onglet masqué : 1 envoi / 8 s
         async publishThrottled(roomCode, payload) {
             if (!this.ready || !this.db || !this.uid) return;
-            const now = Date.now(), hidden = typeof document !== 'undefined' && document.hidden;
+            const now = syncTime(), hidden = typeof document !== 'undefined' && document.hidden;
             if (now - this.lastPub < (hidden ? 8000 : 1500)) return;
             const COLD = ['money', 'vaultBalance', 'bankTotal', 'savings', 'popularity', 'roosterStats', 'civic', 'lotto', 'patrimoine', 'fishRecords', 'challengePct'];
             const full = JSON.parse(JSON.stringify(payload));
@@ -509,7 +509,7 @@
         async publishState(roomCode, payload) {
             if (!this.ready || !this.db || !this.uid) return;
             try {
-                await update(ref(this.db, `rooms/${roomCode}/players/${this.uid}`), { ...payload, uid: this.uid, updatedAt: Date.now() });
+                await update(ref(this.db, `rooms/${roomCode}/players/${this.uid}`), { ...payload, uid: this.uid, updatedAt: syncTime() });
             } catch (e) {}
         },
 
@@ -717,7 +717,7 @@ window.RoomLink = {
     },
 
     ingestPlayers(parsed) {
-                const now = Date.now();
+                const now = syncTime();
                 let changed = false;
 
                 if (Array.isArray(parsed)) {
