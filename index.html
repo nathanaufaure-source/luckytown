@@ -9800,7 +9800,7 @@ function renderActivityBody() {
                         </div>
                     </div>
                     <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900 p-3 rounded-xl border border-slate-800 text-xs">
-                        <div>Détenues : <strong class="text-amber-300">${pos.shares}</strong> (PRU : ${pos.avgPrice.toFixed(2)} €)</div>
+                        <div>Détenues : <strong class="text-amber-300">${pos.shares}</strong> (PRU : ${pos.avgPrice.toFixed(2)} €) <span class="text-slate-500">• frais de vente ${Math.round(STOCK_SELL_FEE * 100)} %</span></div>
                         <div class="flex items-center gap-1.5">
                             <input id="stock-qty-input" type="number" min="1" value="${stockCustomQty}"
                                 oninput="stockCustomQty = Math.max(1, parseInt(this.value, 10) || 1)"
@@ -13307,6 +13307,7 @@ function selectStock(sym) {
     renderActivityBody();
 }
 
+const STOCK_SELL_FEE = 0.02; // frais de courtage : 2 % sur chaque vente
 function tradeStock(sym, deltaQty) {
     if (!isBourseOpen()) return showToast('🔒 La Bourse est fermée (ouverte de 8h à 19h).', 'error');
     const st = STOCKS[sym];
@@ -13328,14 +13329,14 @@ function tradeStock(sym, deltaQty) {
     } else if (deltaQty < 0) {
         if (pos.shares <= 0) return showToast('❌ Aucune action détenue !', 'error');
         const qtyToSell = Math.min(pos.shares, Math.abs(Math.floor(deltaQty)));
-        const gain = Number((st.price * qtyToSell).toFixed(2));
+        const gain = Number((st.price * qtyToSell * (1 - STOCK_SELL_FEE)).toFixed(2));
         pos.shares -= qtyToSell;
         if (pos.shares === 0) pos.avgPrice = 0;
         playerState.portfolio[sym] = pos;
         playerState.money = Number((playerState.money + gain).toFixed(2));
         bumpStat('trades');
         playSound('win');
-        showToast(`💰 Vente de ${qtyToSell} ${sym} (+${gain.toFixed(2)} €)`, 'success');
+        showToast(`💰 Vente de ${qtyToSell} ${sym} (+${gain.toFixed(2)} € • frais ${Math.round(STOCK_SELL_FEE * 100)} %)`, 'success');
     }
     updateHUD();
     saveGame(true);
@@ -14773,7 +14774,8 @@ const BIZ = {
     hotel:    { name: 'Hôtel Lucky Palace', icon: '🏨', price: 1200000, base: 520, weather: { storm: 1.2, rain: 1.1, fog: 1.1 }, wtxt: 'Orage +20 %, pluie et brouillard +10 %', pos: [-37.5, -30], w: 12, d: 12, h: 14, color: '#a855f7', hex: 0x6b21a8, door: 'south' }
 };
 function bizSt(k) { ensureNew(); return playerState.biz[k] || (playerState.biz[k] = { lvl: 0, last: 0, spent: 0, boostUntil: 0, adReady: 0, mgr: false }); }
-const bizRate = (k, lvl) => BIZ[k].base * Math.pow(1.45, lvl - 1);
+const BIZ_INCOME_NERF = 0.75; // bridage : -25 % de revenu sur tous les commerces
+const bizRate = (k, lvl) => BIZ[k].base * Math.pow(1.45, lvl - 1) * BIZ_INCOME_NERF;
 const bizUpCost = (k, lvl) => Math.round(BIZ[k].price * 0.5 * Math.pow(1.45, lvl - 1));
 function bizMult(k) {
     const st = bizSt(k);
@@ -14950,9 +14952,10 @@ function stepMarket(tick, live) {
         if (st.regimeTicks <= 0) {
             st.regimeTicks = 6 + Math.floor(rng() * 8);
             const r = rng();
-            if (r < 0.36) { st.regime = 'rally'; st.drift = 0.0045; }
-            else if (r < 0.72) { st.regime = 'dip'; st.drift = -0.0045; }
-            else { st.regime = 'consolidation'; st.drift = 0.0005; }
+            const _tr = st.volatility * 0.12; // tendance proportionnelle au risque de l'actif
+            if (r < 0.36) { st.regime = 'rally'; st.drift = _tr; }
+            else if (r < 0.72) { st.regime = 'dip'; st.drift = -_tr; }
+            else { st.regime = 'consolidation'; st.drift = _tr * 0.1; }
         }
         const catPool = MARKET_CATALYSTS[st.symbol];
         if (catPool && rng() < 0.06) {
@@ -14962,7 +14965,7 @@ function stepMarket(tick, live) {
             st.news = cat.text;
         } else {
             const meanRev = (st.fundamental - st.price) / Math.max(1, st.fundamental) * 0.04;
-            const randSwing = (rng() - 0.495) * (st.volatility * 1.45);
+            const randSwing = (rng() - 0.5) * (st.volatility * 1.45);
             st.price = Math.max(st.minBound, Math.min(st.maxBound, Number((st.price * (1 + st.drift + meanRev + randSwing)).toFixed(2))));
         }
         st.history.push(st.price);
